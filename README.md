@@ -1,6 +1,6 @@
 # Platform Event Komunitas Indonesia
 
-Proyek portofolio open source untuk membantu komunitas Indonesia mengelola event. Repository ini memakai Next.js App Router, TypeScript, PostgreSQL, dan Drizzle. Saat ini fondasi yang sudah ada: halaman awal, struktur folder, lint, test, CI, database lokal, dan migration.
+Proyek portofolio open source untuk membantu komunitas Indonesia mengelola event. Repository ini memakai Next.js App Router, TypeScript, PostgreSQL, dan Drizzle. Saat ini fondasi yang sudah ada: halaman awal, struktur folder, lint, test, CI, database lokal, migration, logger aman, audit log, dan rate limiting dasar.
 
 Dokumen produk dan arsitektur ada di folder [`docs/`](docs/).
 
@@ -117,6 +117,18 @@ Mailpit adalah penangkap email lokal. Email uji tidak dikirim ke internet.
 - SMTP untuk aplikasi nanti: `localhost` port `1025`
 
 Pengiriman email dari aplikasi ditambahkan pada US-004. Pada tahap ini Anda cukup memastikan Mailpit terbuka.
+
+## Logger, audit log, dan rate limit
+
+Logger di `src/lib/logger.ts` menulis satu objek JSON per baris. Email, token, signature, cookie, dan kredensial dibuang sebelum ditulis. Jika perlu korelasi, yang dicatat adalah hash email atau ID internal.
+
+Aksi sensitif dicatat lewat `auditService.record()` di `src/modules/audit/service.ts`. Tabel `audit_logs` hanya bisa ditambah. Database menolak `UPDATE` dan `DELETE` lewat trigger.
+
+Pembatas percobaan ada di `src/lib/rate-limit.ts` dan tabel `rate_limits`. Penghitung disimpan di PostgreSQL, jadi beberapa instance memakai batas yang sama. Kunci email disimpan sebagai hash.
+
+Mutasi berbasis cookie diperiksa Origin-nya terhadap `APP_BASE_URL`. Pemeriksaan itu ada di `src/proxy.ts` dan helper `src/lib/origin-guard.ts`. Header `Host` dari klien tidak mengubah daftar Origin resmi.
+
+Setelah menarik perubahan ini, jalankan `npm run db:migrate` dan `npm run db:migrate:test` lagi supaya tabel baru terbentuk.
 
 ## Integration test
 
