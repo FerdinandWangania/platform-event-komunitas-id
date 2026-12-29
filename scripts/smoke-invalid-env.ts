@@ -83,29 +83,24 @@ async function main(): Promise<void> {
     });
 
     let output = "";
-    const sawExpectedOutput = new Promise<void>((resolve) => {
-      const onChunk = (chunk: Buffer) => {
-        output += chunk.toString();
-        if (
-          REQUIRED_NAMES.every((name) => output.includes(name)) &&
-          !output.includes(CANARY)
-        ) {
-          resolve();
-        }
-      };
-      child?.stdout?.on("data", onChunk);
-      child?.stderr?.on("data", onChunk);
+    const onChunk = (chunk: Buffer) => {
+      output += chunk.toString();
+    };
+    child.stdout?.on("data", onChunk);
+    child.stderr?.on("data", onChunk);
+
+    const closed = new Promise<void>((resolve) => {
+      child?.on("close", () => resolve());
     });
 
-    await Promise.race([
-      sawExpectedOutput,
-      new Promise<void>((resolve) => {
-        child?.on("close", () => resolve());
-      }),
-      new Promise<void>((resolve) => {
-        setTimeout(() => resolve(), 15000);
-      }),
-    ]);
+    const timeout = setTimeout(() => {
+      stopChild();
+    }, 15000);
+
+    // Tunggu proses benar-benar selesai agar kebocoran canary yang terlambat
+    // tetap tertangkap. Jangan berhenti hanya karena nama variabel sudah muncul.
+    await closed;
+    clearTimeout(timeout);
 
     let served = false;
     try {
@@ -114,8 +109,6 @@ async function main(): Promise<void> {
     } catch {
       served = false;
     }
-
-    stopChild();
 
     if (output.includes(CANARY)) {
       console.error("Canary muncul pada output startup.");

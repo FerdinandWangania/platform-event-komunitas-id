@@ -48,35 +48,70 @@ function stripQueryParams(message: string): string {
 }
 
 function redactSecrets(text: string, connectionString?: string): string {
-  let sanitized = text
-    .replace(/postgres(?:ql)?:\/\/[^\s]+/gi, "[url disembunyikan]")
-    .replace(/(password|pwd)=([^\s]+)/gi, "$1=[disembunyikan]");
-
-  if (!connectionString) {
-    return sanitized;
+  // Redaksi literal lebih dulu. Regex umum `password=` berhenti di spasi,
+  // jadi password berisi spasi akan bocor jika regex dijalankan lebih awal.
+  let sanitized = text;
+  if (connectionString) {
+    sanitized = redactConnectionSecrets(sanitized, connectionString);
   }
 
-  sanitized = sanitized.replaceAll(connectionString, "[url disembunyikan]");
-  try {
-    const url = new URL(connectionString);
-    const encoded = url.password;
-    const decoded = decodeURIComponent(encoded);
-    const secrets = [
-      encoded,
-      decoded,
-      encodeURIComponent(decoded),
-      encoded ? `"${encoded}"` : "",
-      encoded ? `'${encoded}'` : "",
-      decoded ? `"${decoded}"` : "",
-      decoded ? `'${decoded}'` : "",
-    ];
-    for (const secret of secrets) {
-      if (secret) {
-        sanitized = sanitized.replaceAll(secret, "[disembunyikan]");
-      }
+  return sanitized
+    .replace(/postgres(?:ql)?:\/\/[^\s]+/gi, "[url disembunyikan]")
+    .replace(/postgres(?:ql)?%3A%2F%2F[^\s]+/gi, "[url disembunyikan]")
+    .replace(/(password|pwd)=([^\s]+)/gi, "$1=[disembunyikan]");
+}
+
+function redactConnectionSecrets(
+  text: string,
+  connectionString: string,
+): string {
+  let sanitized = text.replaceAll(connectionString, "[url disembunyikan]");
+  sanitized = sanitized.replaceAll(
+    encodeURIComponent(connectionString),
+    "[url disembunyikan]",
+  );
+
+  const passwordForms = passwordFormsFromUrl(connectionString);
+  for (const secret of passwordForms) {
+    if (secret) {
+      sanitized = sanitized.replaceAll(secret, "[disembunyikan]");
     }
-  } catch {
-    // URL tidak valid sudah ditolak sebelum koneksi.
   }
   return sanitized;
+}
+
+function passwordFormsFromUrl(connectionString: string): string[] {
+  const encoded = rawPasswordFromUrl(connectionString);
+  if (!encoded) {
+    return [];
+  }
+
+  let decoded = encoded;
+  try {
+    decoded = decodeURIComponent(encoded);
+  } catch {
+    decoded = encoded;
+  }
+
+  const forms = [
+    encoded,
+    decoded,
+    encodeURIComponent(decoded),
+    `"${encoded}"`,
+    `'${encoded}'`,
+    `"${decoded}"`,
+    `'${decoded}'`,
+  ];
+  return [...new Set(forms.filter((value) => value.length > 0))];
+}
+
+function rawPasswordFromUrl(connectionString: string): string {
+  try {
+    return new URL(connectionString).password;
+  } catch {
+    const match = connectionString.match(
+      /^[a-z][a-z0-9+.-]*:\/\/[^:/?#]+:([^@]*)@/i,
+    );
+    return match?.[1] ?? "";
+  }
 }

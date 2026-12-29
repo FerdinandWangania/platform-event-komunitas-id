@@ -7,6 +7,7 @@ import {
   assertSafeTestDatabaseName,
   assertTestDatabaseUrl,
 } from "../helpers/postgres-admin";
+import { TEST_CA_PEM } from "../helpers/test-ca";
 
 const ORIGINAL_APP_ENV = process.env.APP_ENV;
 
@@ -33,6 +34,8 @@ describe("keamanan repository dan database test", () => {
     expect(example).toContain("SESSION_SECRET=ganti-dengan-string-acak");
     expect(example).toContain("sslmode=verify-full");
     expect(example).toContain("DATABASE_CA_CERT_PATH");
+    expect(example).toContain("placeholder-password-database");
+    expect(example).not.toContain("ganti-password-lokal");
     expect(example).not.toMatch(/sk_live|AKIA|BEGIN PRIVATE KEY/i);
   });
 
@@ -95,32 +98,65 @@ describe("keamanan repository dan database test", () => {
       sslOptions(
         "postgresql://platform:contoh@localhost:5432/platform_event?sslmode=require",
       ),
-    ).toEqual({ rejectUnauthorized: true });
+    ).toEqual(
+      expect.objectContaining({
+        rejectUnauthorized: true,
+        servername: "localhost",
+      }),
+    );
     expect(
       sslOptions(
         "postgresql://platform:contoh@db.supabase.co:5432/postgres?sslmode=verify-full",
       ),
-    ).toEqual({ rejectUnauthorized: true });
+    ).toEqual(
+      expect.objectContaining({
+        rejectUnauthorized: true,
+        servername: "db.supabase.co",
+      }),
+    );
+    expect(
+      sslOptions(
+        "postgresql://platform:contoh@203.0.113.10:5432/postgres?sslmode=verify-full",
+      ),
+    ).toEqual(
+      expect.objectContaining({
+        rejectUnauthorized: true,
+        checkServerIdentity: expect.any(Function),
+      }),
+    );
+    expect(
+      sslOptions(
+        "postgresql://platform:contoh@203.0.113.10:5432/postgres?sslmode=verify-full",
+      ),
+    ).not.toEqual(expect.objectContaining({ servername: "localhost" }));
     expect(
       sslOptions(
         "postgresql://platform:contoh@db.supabase.co.:5432/postgres?sslmode=verify-full",
-        "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
+        TEST_CA_PEM,
       ),
-    ).toEqual({
-      rejectUnauthorized: true,
-      ca: "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
-    });
+    ).toEqual(
+      expect.objectContaining({
+        rejectUnauthorized: true,
+        ca: TEST_CA_PEM,
+        servername: "db.supabase.co",
+      }),
+    );
     expect(
       sslOptions(
         "postgresql://platform:contoh@db.example.test:5432/postgres?sslmode=verify-ca",
       ),
-    ).toEqual({
-      rejectUnauthorized: true,
-      checkServerIdentity: expect.any(Function),
-    });
+    ).toEqual(
+      expect.objectContaining({
+        rejectUnauthorized: true,
+        checkServerIdentity: expect.any(Function),
+      }),
+    );
     expect(
       sslOptions("postgresql://platform:contoh@localhost:5432/platform_event"),
-    ).toBeUndefined();
+    ).toBe(false);
+    expect(
+      sslOptions("postgresql://platform:contoh@[::1]:5432/platform_event"),
+    ).toBe(false);
     expect(readFileSync("src/db/client.ts", "utf8")).not.toContain(
       "rejectUnauthorized: false",
     );

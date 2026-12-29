@@ -14,6 +14,7 @@ import {
   REQUIRED_ENV_KEYS,
   validEnv,
 } from "../helpers/env-fixture";
+import { TEST_CA_PEM } from "../helpers/test-ca";
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -56,6 +57,7 @@ describe("validasi environment", () => {
       ["APP_BASE_URL", { APP_BASE_URL: "bukan-url" }],
       ["APP_BASE_URL", { APP_BASE_URL: "ftp://localhost:3000" }],
       ["DATABASE_URL", { DATABASE_URL: "mysql://localhost/db" }],
+      ["DATABASE_URL", { DATABASE_URL: "POSTGRESQL://localhost/db" }],
       ["DATABASE_URL", { DATABASE_URL: "postgresql:///platform_event" }],
       [
         "DATABASE_URL",
@@ -173,6 +175,35 @@ describe("validasi environment", () => {
         }),
       ),
     ).toThrow(EnvValidationError);
+    expect(() =>
+      parseEnv(
+        validEnv({
+          APP_ENV: "selfhost",
+          DATABASE_URL:
+            "postgresql://platform:secret-bukan-placeholder-32chars@db.example.test:5432/platform_event?sslmode=verify-full",
+          DIRECT_DATABASE_URL:
+            "postgresql://platform:placeholder-password-database@db.example.test:5432/platform_event?sslmode=verify-full",
+        }),
+      ),
+    ).toThrow(EnvValidationError);
+    expect(() =>
+      getMigrationDatabaseUrl({
+        APP_ENV: "demo",
+        DATABASE_URL:
+          "postgresql://platform:placeholder-password-database@localhost:5432/platform_event",
+      }),
+    ).toThrow(EnvValidationError);
+  });
+
+  it("mengenali [::1] sebagai host lokal setelah menormalisasi kurung", () => {
+    expect(
+      parseEnv(
+        validEnv({
+          DATABASE_URL:
+            "postgresql://platform:contoh-password@[::1]:5432/platform_event_test",
+        }),
+      ).DATABASE_URL,
+    ).toContain("[::1]");
   });
 
   it("mewajibkan TLS terverifikasi untuk semua host remote", () => {
@@ -266,14 +297,21 @@ describe("validasi environment", () => {
   });
 
   it("menerima DATABASE_CA_CERT berbentuk PEM", () => {
-    const pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----";
     expect(
-      parseEnv(validEnv({ DATABASE_CA_CERT: pem })).DATABASE_CA_CERT,
+      parseEnv(validEnv({ DATABASE_CA_CERT: TEST_CA_PEM })).DATABASE_CA_CERT,
     ).toContain("BEGIN CERTIFICATE");
+    expect(() =>
+      parseEnv(
+        validEnv({
+          DATABASE_CA_CERT:
+            "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
+        }),
+      ),
+    ).toThrow(EnvValidationError);
   });
 
   it("membaca DATABASE_CA_CERT_PATH dan menolak path yang tidak bisa dibaca", () => {
-    const pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----";
+    const pem = TEST_CA_PEM;
     const dir = mkdtempSync(join(tmpdir(), "db-ca-"));
     const path = join(dir, "ca.pem");
     writeFileSync(path, pem);

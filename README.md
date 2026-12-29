@@ -55,7 +55,7 @@ Jangan mengubah tabel langsung lewat aplikasi database. Tambah atau ubah schema 
 
    Jika Anda mengganti `POSTGRES_PASSWORD`, samakan juga password di `DATABASE_URL`, `DIRECT_DATABASE_URL`, dan `TEST_DATABASE_URL`.
 
-   `sslmode` di URL database peka huruf besar-kecil. Host lokal (`localhost`, `127.0.0.1`, `::1`, atau `db`) boleh tanpa TLS. Host lain, termasuk Supabase dan nama dengan titik di akhir seperti `xxx.supabase.co.`, wajib `sslmode=verify-full` atau `sslmode=verify-ca`. Mode `prefer` dan `allow` ditolak karena dapat mengirim data awal tanpa enkripsi. Mode `require` tidak dipakai untuk host remote karena tidak memverifikasi sertifikat. Jangan set `PGSSLMODE`, dan jangan taruh parameter `ssl` atau `sslrootcert` di URL.
+   `sslmode` di URL database peka huruf besar-kecil. Host lokal (`localhost`, `127.0.0.1`, atau `db`) boleh tanpa TLS. Host lain, termasuk Supabase dan nama dengan titik di akhir seperti `xxx.supabase.co.`, wajib `sslmode=verify-full` atau `sslmode=verify-ca`. Mode `prefer` dan `allow` ditolak karena dapat mengirim data awal tanpa enkripsi. Mode `require` tidak dipakai untuk host remote karena tidak memverifikasi sertifikat. Jangan set `PGSSLMODE`, dan jangan taruh parameter `ssl` atau `sslrootcert` di URL.
 
    Untuk TLS terverifikasi ke Supabase atau server lain, unduh sertifikat CA dari dashboard, simpan di luar git, lalu isi salah satu: `DATABASE_CA_CERT` (isi PEM) atau `DATABASE_CA_CERT_PATH` (path file). Jika path tidak bisa dibaca, aplikasi menolak mulai. Aktifkan juga **Enforce SSL** di pengaturan database Supabase.
 
@@ -85,23 +85,16 @@ Jangan mengubah tabel langsung lewat aplikasi database. Tambah atau ubah schema 
    docker compose exec db pg_isready -U platform -d platform_event
    ```
 
-   Buat database khusus test. Namanya wajib memuat kata `test`:
-
-   ```bash
-   docker compose exec db createdb -U platform platform_event_test
-   ```
-
 5. Jalankan migration pada database kosong:
 
    ```bash
    npm run db:migrate
    ```
 
-   Untuk database test:
+   Untuk database test, pakai perintah ini. Skrip membaca `.env.local` sendiri, lalu membuat database test jika belum ada:
 
    ```bash
-   set -a && source .env.local && set +a
-   DATABASE_URL="$TEST_DATABASE_URL" DIRECT_DATABASE_URL="$TEST_DATABASE_URL" npm run db:migrate
+   npm run db:migrate:test
    ```
 
    Perintah ini membaca file di folder `drizzle/` dan mencatat migration yang sudah jalan. Aman diulang: migration yang sudah diterapkan tidak dijalankan dua kali.
@@ -133,13 +126,12 @@ Unit test tidak membutuhkan database:
 npm test
 ```
 
-Integration test memakai `TEST_DATABASE_URL`, bukan database pengembangan. Nama database wajib memuat kata `test`, host harus lokal, dan operasi destruktif hanya jalan saat `APP_ENV=test`.
+Integration test memakai `TEST_DATABASE_URL`, bukan database pengembangan. Nama database wajib memuat kata `test` dan host harus lokal. `APP_ENV` harus `test`. Jika `APP_ENV` berisi nilai lain, misalnya `local`, test ditolak.
 
 ```bash
 docker compose up -d --wait
-docker compose exec db createdb -U platform platform_event_test
-DATABASE_URL="$TEST_DATABASE_URL" DIRECT_DATABASE_URL="$TEST_DATABASE_URL" npm run db:migrate
-npm run test:integration
+npm run db:migrate:test
+APP_ENV=test npm run test:integration
 ```
 
 ## Perintah yang sering dipakai
@@ -150,6 +142,7 @@ npm run test:integration
 | `docker compose ps`        | Melihat status service Docker                        |
 | `docker compose down`      | Menghentikan service Docker                          |
 | `npm run db:migrate`       | Menjalankan migration Drizzle                        |
+| `npm run db:migrate:test`  | Menyiapkan lalu migrasi database test                |
 | `npm run db:generate`      | Membuat file migration baru dari perubahan schema    |
 | `npm run dev`              | Menjalankan aplikasi di mode pengembangan            |
 | `npm run lint`             | Memeriksa gaya kode dengan ESLint dan Prettier       |

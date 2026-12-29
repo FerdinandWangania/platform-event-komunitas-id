@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { bigint, getTableConfig, pgTable } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
@@ -62,13 +63,7 @@ describe("PostgreSQL sungguhan setelah migration CI", () => {
   });
 
   it("TC-002-08 memeriksa information_schema memakai helper konvensi", async () => {
-    await sql`
-      create temporary table qa_convention_probe (
-        id uuid primary key default gen_random_uuid(),
-        created_at timestamptz not null default now(),
-        price_idr bigint not null check (price_idr >= 0)
-      )
-    `;
+    await sql.unsafe(createTableSqlFromConventionHelpers());
     const columns = await sql<
       {
         column_name: string;
@@ -88,8 +83,6 @@ describe("PostgreSQL sungguhan setelah migration CI", () => {
     expect(byName.id?.column_default).toContain("gen_random_uuid");
     expect(byName.created_at?.data_type).toBe("timestamp with time zone");
     expect(byName.price_idr?.data_type).toBe("bigint");
-    expect(typeof uuidPrimaryKey).toBe("function");
-    expect(typeof timestamptzNotNull).toBe("function");
   });
 
   it("TC-002-08 memastikan pgcrypto aktif dan jurnal migration tercatat", async () => {
@@ -400,7 +393,11 @@ describe("pilihan URL dan kegagalan migration", () => {
   it("TC-002-23 menerima password URL-encoded berisi karakter khusus", async () => {
     const password = "p@ss:w/rd#1";
     const role = "qa_special_user";
-    const admin = postgres(databaseUrl, { max: 1, prepare: false });
+    const admin = postgres(databaseUrl, {
+      max: 1,
+      prepare: false,
+      onnotice: () => undefined,
+    });
     try {
       await admin.unsafe(`DROP ROLE IF EXISTS ${role}`);
       await admin.unsafe(
@@ -426,13 +423,18 @@ describe("pilihan URL dan kegagalan migration", () => {
       wrong.password = "salah:@/#";
       const failing = createPostgresClient(wrong.toString(), { max: 1 });
       try {
-        await failing`select 1`;
-        throw new Error("koneksi seharusnya gagal");
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        expect(message).not.toContain(wrong.toString());
-        expect(message).not.toContain(encodeURIComponent("salah:@/#"));
-        expect(message).not.toContain("salah:@/#");
+        await expect(failing`select 1`).rejects.toMatchObject({
+          code: "28P01",
+        });
+        try {
+          await failing`select 1`;
+        } catch (error) {
+          const message =
+            error instanceof Error ? error.message : String(error);
+          expect(message).not.toContain(wrong.toString());
+          expect(message).not.toContain(encodeURIComponent("salah:@/#"));
+          expect(message).not.toContain("salah:@/#");
+        }
       } finally {
         await failing.end({ timeout: 5 });
       }
@@ -458,4 +460,41 @@ function runMigrate(overrides: Record<string, string>) {
 
 function currentDb(): string {
   return new URL(databaseUrl).pathname.replace(/^\//, "");
+}
+
+function createTableSqlFromConventionHelpers(): string {
+  const probe = pgTable("qa_convention_probe", {
+    id: uuidPrimaryKey(),
+    createdAt: timestamptzNotNull("created_at"),
+    priceIdr: bigint("price_idr", { mode: "number" }).notNull(),
+  });
+  const config = getTableConfig(probe);
+  const columns = config.columns.map((column) => {
+    const parts = [`"${column.name}"`, column.getSQLType()];
+    if (column.primary) {
+      parts.push("primary key");
+    }
+    if (column.notNull && !column.primary) {
+      parts.push("not null");
+    }
+    const defaultSql = columnDefaultSql(column.default);
+    if (defaultSql) {
+      parts.push(`default ${defaultSql}`);
+    }
+    return parts.join(" ");
+  });
+  return `create temporary table qa_convention_probe (${columns.join(", ")})`;
+}
+
+function columnDefaultSql(value: unknown): string | undefined {
+  if (!value || typeof value !== "object" || !("queryChunks" in value)) {
+    return undefined;
+  }
+  const chunks = (value as { queryChunks: Array<{ value?: string[] }> })
+    .queryChunks;
+  const text = chunks
+    .map((chunk) => chunk.value?.join("") ?? "")
+    .join("")
+    .trim();
+  return text.length > 0 ? text : undefined;
 }

@@ -76,7 +76,7 @@ export function assertDestructiveTestGuard(connectionString: string): void {
 
   if (!isLocalDatabaseHost(hostname)) {
     throw new Error(
-      "Menolak operasi database test. Host harus lokal (localhost, 127.0.0.1, ::1, atau db).",
+      "Menolak operasi database test. Host harus lokal (localhost, 127.0.0.1, atau db).",
     );
   }
 }

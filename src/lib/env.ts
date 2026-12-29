@@ -1,3 +1,4 @@
+import { X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 
@@ -15,6 +16,11 @@ const SSL_MODES = [
 
 const EXAMPLE_PLACEHOLDER_SECRETS = new Set([
   "ganti-dengan-string-acak-minimal-32-karakter",
+]);
+
+const EXAMPLE_PLACEHOLDER_DB_PASSWORDS = new Set([
+  "ganti-password-lokal",
+  "placeholder-password-database",
 ]);
 
 const LOCAL_DATABASE_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "db"]);
@@ -67,16 +73,17 @@ export const envSchema = z
       }
     }
 
-    if (
-      value.APP_ENV !== "local" &&
-      value.APP_ENV !== "test" &&
-      databasePassword(value.DATABASE_URL) === "ganti-password-lokal"
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["DATABASE_URL"],
-        message: "password placeholder tidak diizinkan",
-      });
+    if (value.APP_ENV !== "local" && value.APP_ENV !== "test") {
+      for (const key of ["DATABASE_URL", "DIRECT_DATABASE_URL"] as const) {
+        const url = value[key];
+        if (url && isPlaceholderDatabasePassword(databasePassword(url))) {
+          ctx.addIssue({
+            code: "custom",
+            path: [key],
+            message: "password placeholder tidak diizinkan",
+          });
+        }
+      }
     }
 
     if (value.DATABASE_CA_CERT && value.DATABASE_CA_CERT_PATH) {
@@ -185,7 +192,7 @@ export function getMigrationDatabaseUrl(
   const pooled = emptyToUndefined(source.DATABASE_URL);
 
   if (direct) {
-    assertMigrationDatabaseUrl(direct, "DIRECT_DATABASE_URL");
+    assertMigrationDatabaseUrl(direct, "DIRECT_DATABASE_URL", source.APP_ENV);
     return direct;
   }
 
@@ -199,7 +206,7 @@ export function getMigrationDatabaseUrl(
     throw new EnvValidationError(["DATABASE_URL"]);
   }
 
-  assertMigrationDatabaseUrl(pooled, "DATABASE_URL");
+  assertMigrationDatabaseUrl(pooled, "DATABASE_URL", source.APP_ENV);
   return pooled;
 }
 
@@ -254,19 +261,39 @@ export function resolveDatabaseCaCert(
 }
 
 export function normalizeHostname(hostname: string): string {
-  return hostname.replace(/\.+$/, "").toLowerCase();
+  const trimmed = hostname.replace(/\.+$/, "").toLowerCase();
+  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+export function isPlaceholderDatabasePassword(password: string): boolean {
+  return (
+    EXAMPLE_PLACEHOLDER_DB_PASSWORDS.has(password) ||
+    password.startsWith("placeholder-") ||
+    password.startsWith("ganti-password-")
+  );
 }
 
 export function isLocalDatabaseHost(hostname: string): boolean {
   return LOCAL_DATABASE_HOSTS.has(normalizeHostname(hostname));
 }
 
-function assertMigrationDatabaseUrl(url: string, key: string): void {
+function assertMigrationDatabaseUrl(
+  url: string,
+  key: string,
+  appEnv: string | undefined,
+): void {
+  const envName = appEnv?.trim();
   if (
     !isPostgresUrl(url) ||
     !hasSafeSslQuery(url) ||
     !hasAllowedSslMode(url) ||
-    (isRemoteDatabase(url) && !hasVerifiedTls(url))
+    (isRemoteDatabase(url) && !hasVerifiedTls(url)) ||
+    (envName !== "local" &&
+      envName !== "test" &&
+      isPlaceholderDatabasePassword(databasePassword(url)))
   ) {
     throw new EnvValidationError([key]);
   }
@@ -310,6 +337,9 @@ function emptyToUndefined(value: string | undefined): string | undefined {
 }
 
 function isPostgresUrl(value: string): boolean {
+  if (!value.startsWith("postgres://") && !value.startsWith("postgresql://")) {
+    return false;
+  }
   try {
     const url = new URL(value);
     return (
@@ -369,9 +399,22 @@ function isHttpUrl(value: string): boolean {
 }
 
 function isPemCertificate(value: string): boolean {
-  return (
-    value.includes("BEGIN CERTIFICATE") && value.includes("END CERTIFICATE")
-  );
+  const blocks = value
+    .split(/(?=-----BEGIN CERTIFICATE-----)/)
+    .map((block) => block.trim())
+    .filter((block) => block.length > 0);
+  if (blocks.length === 0) {
+    return false;
+  }
+
+  try {
+    for (const block of blocks) {
+      new X509Certificate(block);
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function databasePassword(connectionString: string): string {
