@@ -24,24 +24,27 @@ async function main(): Promise<void> {
 
   try {
     if (process.argv.includes("--test")) {
-      connectionString = await prepareTestDatabaseUrl();
+      connectionString = readValidatedTestDatabaseUrl();
+      activeConnectionString = connectionString;
+      await ensureTestDatabase(connectionString);
     } else {
       connectionString = getMigrationDatabaseUrl();
+      activeConnectionString = connectionString;
     }
-    activeConnectionString = connectionString;
     client = createPostgresClient(connectionString, { max: 1 });
     const db = drizzle(client);
     await migrate(db, { migrationsFolder: resolve(projectRoot, "drizzle") });
     console.log("Migration selesai.");
   } catch (error) {
-    if (connectionString === undefined) {
+    const redactWith = connectionString ?? activeConnectionString;
+    if (redactWith === undefined) {
       const message =
         error instanceof Error ? error.message : "Environment tidak valid.";
       console.error(message);
     } else {
       console.error(
         "Migration gagal:",
-        sanitizeMigrationError(error, connectionString),
+        sanitizeMigrationError(error, redactWith),
       );
     }
     process.exitCode = 1;
@@ -60,7 +63,7 @@ async function main(): Promise<void> {
   }
 }
 
-async function prepareTestDatabaseUrl(): Promise<string> {
+function readValidatedTestDatabaseUrl(): string {
   const testUrl = process.env.TEST_DATABASE_URL?.trim();
   if (!testUrl) {
     throw new EnvValidationError(["TEST_DATABASE_URL"]);
@@ -84,6 +87,12 @@ async function prepareTestDatabaseUrl(): Promise<string> {
     throw new Error("Nama database test tidak valid.");
   }
 
+  return connectionString;
+}
+
+async function ensureTestDatabase(connectionString: string): Promise<void> {
+  const parsed = new URL(connectionString);
+  const databaseName = parsed.pathname.replace(/^\//, "");
   const adminUrl = new URL(connectionString);
   adminUrl.pathname = "/postgres";
   const admin = createPostgresClient(adminUrl.toString(), { max: 1 });
@@ -96,11 +105,15 @@ async function prepareTestDatabaseUrl(): Promise<string> {
     if (!existing[0]?.exists) {
       await admin.unsafe(`CREATE DATABASE "${databaseName}"`);
     }
+  } catch (error) {
+    throw new Error(sanitizeMigrationError(error, connectionString));
   } finally {
-    await admin.end({ timeout: 5 });
+    try {
+      await admin.end({ timeout: 5 });
+    } catch (error) {
+      throw new Error(sanitizeMigrationError(error, connectionString));
+    }
   }
-
-  return connectionString;
 }
 
 void main().catch((error: unknown) => {

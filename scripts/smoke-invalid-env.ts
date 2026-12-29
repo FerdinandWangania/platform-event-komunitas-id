@@ -21,15 +21,19 @@ function restoreEnvFiles(): void {
   }
 }
 
-function stopChild(): void {
+function stopChild(signal: NodeJS.Signals = "SIGTERM"): void {
   if (!child?.pid) {
     return;
   }
   try {
-    process.kill(-child.pid, "SIGTERM");
+    process.kill(-child.pid, signal);
   } catch {
     // Proses sudah berhenti.
   }
+}
+
+function childIsRunning(): boolean {
+  return Boolean(child?.pid) && child?.exitCode === null && !child?.killed;
 }
 
 function cleanupAndExit(code: number): never {
@@ -40,6 +44,15 @@ function cleanupAndExit(code: number): never {
 
 process.on("SIGINT", () => cleanupAndExit(1));
 process.on("SIGTERM", () => cleanupAndExit(1));
+
+async function probePort(): Promise<boolean> {
+  try {
+    const response = await fetch("http://127.0.0.1:34571/");
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
 
 async function main(): Promise<void> {
   if (!existsSync(".next")) {
@@ -93,22 +106,41 @@ async function main(): Promise<void> {
       child?.on("close", () => resolve());
     });
 
-    const timeout = setTimeout(() => {
-      stopChild();
-    }, 15000);
-
-    // Tunggu proses benar-benar selesai agar kebocoran canary yang terlambat
-    // tetap tertangkap. Jangan berhenti hanya karena nama variabel sudah muncul.
-    await closed;
-    clearTimeout(timeout);
-
-    let served = false;
-    try {
-      const response = await fetch("http://127.0.0.1:34571/");
-      served = response.ok;
-    } catch {
-      served = false;
+    let timedOut = false;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      closed,
+      new Promise<void>((resolve) => {
+        timeoutId = setTimeout(() => {
+          timedOut = true;
+          resolve();
+        }, 15000);
+      }),
+    ]);
+    if (timeoutId) {
+      clearTimeout(timeoutId);
     }
+
+    // Jika proses masih hidup setelah timeout, cek port dulu. Server yang
+    // tetap melayani dengan env salah harus menggagalkan smoke test.
+    let served = false;
+    if (timedOut && childIsRunning()) {
+      served = await probePort();
+      stopChild("SIGTERM");
+      const exitedAfterTerm = await Promise.race([
+        closed.then(() => true),
+        new Promise<boolean>((resolve) => {
+          setTimeout(() => resolve(false), 3000);
+        }),
+      ]);
+      if (!exitedAfterTerm) {
+        stopChild("SIGKILL");
+      }
+    } else {
+      served = await probePort();
+    }
+
+    await closed;
 
     if (output.includes(CANARY)) {
       console.error("Canary muncul pada output startup.");

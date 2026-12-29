@@ -335,6 +335,28 @@ describe("pilihan URL dan kegagalan migration", () => {
     );
   });
 
+  it("db:migrate:test meredaksi password dan URL jika koneksi admin gagal", () => {
+    const dummyPassword = "dummy-password-bocor";
+    const dummyUrl = `postgresql://platform:${dummyPassword}@127.0.0.1:1/platform_event_test`;
+    const failed = spawnSync("npx", ["tsx", "scripts/migrate.ts", "--test"], {
+      encoding: "utf8",
+      timeout: 20000,
+      env: {
+        ...process.env,
+        CI: "true",
+        APP_ENV: "test",
+        TEST_DATABASE_URL: dummyUrl,
+        DATABASE_URL: dummyUrl,
+        DIRECT_DATABASE_URL: dummyUrl,
+      },
+    });
+    const output = `${failed.stdout}${failed.stderr}`;
+    expect(failed.status).not.toBe(0);
+    expect(output).not.toContain(dummyPassword);
+    expect(output).not.toContain(dummyUrl);
+    expect(output).not.toContain("postgresql://");
+  });
+
   it("TC-002-15 membatalkan migration rusak beserta catatan jurnalnya", async () => {
     const brokenDb = "platform_event_test_broken";
     const brokenUrl = await createEmptyTestDatabase(brokenDb);
