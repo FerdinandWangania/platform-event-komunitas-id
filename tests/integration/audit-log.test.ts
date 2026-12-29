@@ -312,6 +312,17 @@ describe("audit log", () => {
         action: "role.changed",
         resourceType: "community_member",
         resourceId: ACTOR_B,
+        metadata: { from: "admin", to: BigInt(1) } as never,
+      }),
+    ).rejects.toThrow(/bigint/);
+
+    await expect(
+      auditService.record({
+        actorId: ACTOR_A,
+        communityId: COMMUNITY_A,
+        action: "role.changed",
+        resourceType: "community_member",
+        resourceId: ACTOR_B,
         created_at: new Date().toISOString(),
       } as never),
     ).rejects.toThrow(/created_at/);

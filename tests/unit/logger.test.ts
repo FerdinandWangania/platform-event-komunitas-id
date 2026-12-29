@@ -290,8 +290,65 @@ describe("logger terstruktur", () => {
     expect(text).toContain(hashValueForLog(name));
     expect(text).not.toContain(sha256Hex(name));
     expect(redactValue({ ticketTypeId: "budi@example.com." })).toEqual({
-      ticketTypeId: "[email disembunyikan].",
+      ticketTypeId: "[disembunyikan]",
     });
+    expect(
+      redactValue({
+        ticketType: "Nama Peserta",
+        errorCode: "Nama Peserta",
+      }),
+    ).toEqual({
+      ticketType: "[disembunyikan]",
+      errorCode: "[disembunyikan]",
+    });
+  });
+
+  it("JWT dengan payload panjang tetap diredaksi", () => {
+    for (const size of [600, 4000]) {
+      const payload = "a".repeat(size);
+      const jwt = `eyJhbGciOiJIUzI1NiJ9.${payload}.sig`;
+      const text = redactText(`token ${jwt} selesai`);
+      expect(text).not.toContain(payload);
+      expect(text).toContain("[disembunyikan]");
+    }
+  });
+
+  it("prefix bertingkat dan kutipan password yang tidak ditutup ikut diredaksi", () => {
+    const nested = secret();
+    const open = secret();
+    const text = redactText(
+      `app_user_password=${nested} password: "${open} sisa rahasia`,
+    );
+    expect(text).not.toContain(nested);
+    expect(text).not.toContain(open);
+    expect(text).not.toContain("sisa rahasia");
+  });
+
+  it("kunci rahasia camelCase dan cookie sid ikut diredaksi", () => {
+    const password = secret();
+    const refresh = secret();
+    const sid = secret();
+    const text = redactText(
+      `db_user_password=${password} userPassword=${password} x-refresh-token: ${refresh} cookie=a; sid=${sid}`,
+    );
+    expect(text).not.toContain(password);
+    expect(text).not.toContain(refresh);
+    expect(text).not.toContain(sid);
+  });
+
+  it("kode diagnostik dan authorization non-kredensial tetap terlihat", () => {
+    const text = redactText(
+      "status_code: 201 error_code=ECONNREFUSED country_code=ID cache_key=abc authorization: denied",
+    );
+    expect(text).toContain("status_code: 201");
+    expect(text).toContain("error_code=ECONNREFUSED");
+    expect(text).toContain("country_code=ID");
+    expect(text).toContain("cache_key=abc");
+    expect(text).toContain("authorization: denied");
+
+    const bearer = secret();
+    const hidden = redactText(`authorization: Bearer ${bearer}`);
+    expect(hidden).not.toContain(bearer);
   });
 
   it("telepon Indonesia diredaksi tanpa merusak UUID atau angka panjang", () => {

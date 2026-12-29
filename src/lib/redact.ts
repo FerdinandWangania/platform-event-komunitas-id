@@ -75,9 +75,6 @@ const UUID_IN_TEXT =
 const PHONE_IN_TEXT =
   /(?<![0-9A-Za-z])(?:\+62[ -]?|62|0)8(?:[ -]?\d){7,12}\d(?![0-9A-Za-z])/g;
 
-const JWT_IN_TEXT =
-  /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{1,512}\.[A-Za-z0-9_-]{1,512}\.[A-Za-z0-9_-]{1,512}(?![A-Za-z0-9_-])/g;
-
 const AUTH_SCHEME_IN_TEXT = /\b((?:bearer|basic)\s+)[a-z0-9._\-+=\/]+/gi;
 
 const URL_IN_TEXT = /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,32}:\/\/[^\s"'<>]+/gi;
@@ -87,21 +84,28 @@ const PG_URL_IN_TEXT = /postgres(?:ql)?(?::\/\/|%3A%2F%2F)[^\s"'<>]+/gi;
 const EMBEDDED_JSON =
   /\{(?:[^{}]|\{[^{}]*\})*\}|\[(?:[^\[\]]|\[[^\[\]]*\])*\]/g;
 
-const SECRET_KEY =
-  "(?:[A-Za-z0-9]*[_-])?(?:password|passwd|pwd|passcode|otp|pin|cookie|set-cookie|authorization|x-api-key|api[_-]?key|access[_-]?token|tokens?|signatures?|sigs?|codes?|tickets?|secrets?|keys?)";
-
 const HEADER_SECRET_LINE =
-  /(^|[\r\n\s])((?:cookie|set-cookie|authorization)\s*:\s*)[^\r\n]*/gi;
+  /(^|[\r\n\s])((?:cookie|set-cookie)\s*:\s*)[^\r\n]*/gi;
 
-const SECRET_ASSIGNMENT_QUOTED = new RegExp(
-  `(^|[\\s,;?&()])(${SECRET_KEY}\\s*[:=]\\s*)(["'])(?:\\\\.|(?!\\3).)*\\3`,
-  "gi",
-);
-
-const SECRET_ASSIGNMENT = new RegExp(
-  `(^|[\\s,;?&()])(${SECRET_KEY}\\s*[:=]\\s*)(?:(?:bearer|basic)\\s+)?[^\\s,;)]+`,
-  "gi",
-);
+const FREE_TEXT_SECRET_PARTS = new Set([
+  "password",
+  "passwd",
+  "pwd",
+  "passcode",
+  "otp",
+  "pin",
+  "cookie",
+  "token",
+  "secret",
+  "signature",
+  "sig",
+  "credential",
+  "credentials",
+  "session",
+  "sid",
+  "ticket",
+  "authorization",
+]);
 
 const SAFE_CODE = /^[A-Za-z0-9_.-]{1,32}$/;
 const SAFE_ERROR_CODE = /^[A-Z][A-Z0-9_]{1,63}$/;
@@ -187,20 +191,13 @@ function redactSensitiveText(text: string): string {
   output = output.replace(URL_IN_TEXT, (url) => stripUrlQuery(url));
   output = redactEmails(output);
   output = redactPhones(output);
-  output = output.replace(JWT_IN_TEXT, REDACTED);
+  output = redactJwts(output);
   output = output.replace(AUTH_SCHEME_IN_TEXT, `$1${REDACTED}`);
   output = output.replace(
     HEADER_SECRET_LINE,
     (_match, lead: string, prefix: string) => `${lead}${prefix}${REDACTED}`,
   );
-  output = output.replace(
-    SECRET_ASSIGNMENT_QUOTED,
-    (_match, lead: string, prefix: string) => `${lead}${prefix}${REDACTED}`,
-  );
-  output = output.replace(
-    SECRET_ASSIGNMENT,
-    (_match, lead: string, prefix: string) => `${lead}${prefix}${REDACTED}`,
-  );
+  output = redactSecretAssignments(output);
   return output;
 }
 
@@ -348,7 +345,7 @@ function sanitizeDiagnosticValue(name: string, value: unknown): unknown {
       if (normalized === "filename" || normalized === "eventname") {
         return safeValueHash(value);
       }
-      return sensitive ? scanned : REDACTED;
+      return REDACTED;
     }
     return scanned;
   }
@@ -399,6 +396,192 @@ function redactEmbeddedJson(text: string): string {
       return candidate;
     }
   });
+}
+
+function redactSecretAssignments(text: string): string {
+  let output = "";
+  let index = 0;
+  while (index < text.length) {
+    const keyStart = findKeyStart(text, index);
+    if (keyStart < 0) {
+      output += text.slice(index);
+      break;
+    }
+    const keyEnd = readKeyEnd(text, keyStart);
+    let cursor = keyEnd;
+    while (text[cursor] === " " || text[cursor] === "\t") {
+      cursor += 1;
+    }
+    const separator = text[cursor];
+    if (separator !== ":" && separator !== "=") {
+      output += text.slice(index, keyEnd);
+      index = keyEnd;
+      continue;
+    }
+    const key = text.slice(keyStart, keyEnd);
+    cursor += 1;
+    while (text[cursor] === " " || text[cursor] === "\t") {
+      cursor += 1;
+    }
+    if (!isFreeTextSecretKey(key)) {
+      output += text.slice(index, cursor);
+      index = cursor;
+      continue;
+    }
+    const valueEnd = readSecretValueEnd(text, cursor, key);
+    if (valueEnd <= cursor) {
+      output += text.slice(index, cursor);
+      index = cursor;
+      continue;
+    }
+    output += text.slice(index, cursor) + REDACTED;
+    index = valueEnd;
+  }
+  return output;
+}
+
+function findKeyStart(text: string, from: number): number {
+  for (let index = from; index < text.length; index += 1) {
+    const char = text[index] ?? "";
+    if (!isKeyChar(char)) {
+      continue;
+    }
+    const previous = index === 0 ? "" : (text[index - 1] ?? "");
+    if (previous && isKeyChar(previous)) {
+      continue;
+    }
+    return index;
+  }
+  return -1;
+}
+
+function readKeyEnd(text: string, start: number): number {
+  let cursor = start;
+  while (cursor < text.length && isKeyChar(text[cursor] ?? "")) {
+    cursor += 1;
+  }
+  return cursor;
+}
+
+function isKeyChar(char: string): boolean {
+  return /[A-Za-z0-9_-]/.test(char);
+}
+
+function isFreeTextSecretKey(key: string): boolean {
+  const parts = fieldParts(key);
+  if (parts.some((part) => FREE_TEXT_SECRET_PARTS.has(part))) {
+    return true;
+  }
+  const normalized = normalizeFieldName(key);
+  return (
+    normalized.includes("apikey") ||
+    normalized.includes("accesstoken") ||
+    normalized.includes("refreshtoken")
+  );
+}
+
+function readSecretValueEnd(text: string, start: number, key: string): number {
+  const quote = text[start];
+  if (quote === '"' || quote === "'") {
+    for (let index = start + 1; index < text.length; index += 1) {
+      const char = text[index] ?? "";
+      if (char === "\n" || char === "\r") {
+        return index;
+      }
+      if (char === quote && text[index - 1] !== "\\") {
+        return index + 1;
+      }
+    }
+    return text.length;
+  }
+
+  let cursor = start;
+  while (cursor < text.length) {
+    const char = text[cursor] ?? "";
+    if (
+      char === " " ||
+      char === "\t" ||
+      char === "\n" ||
+      char === "\r" ||
+      char === "," ||
+      char === ";" ||
+      char === ")"
+    ) {
+      break;
+    }
+    cursor += 1;
+  }
+
+  const value = text.slice(start, cursor);
+  if (
+    fieldParts(key).includes("authorization") &&
+    !looksLikeCredential(value)
+  ) {
+    return start;
+  }
+  return cursor;
+}
+
+function looksLikeCredential(value: string): boolean {
+  if (/^(?:bearer|basic|digest|token)\b/i.test(value)) {
+    return true;
+  }
+  return value.length >= 20 && /^[A-Za-z0-9._\-+=\/]+$/.test(value);
+}
+
+function redactJwts(text: string): string {
+  let output = "";
+  let index = 0;
+  while (index < text.length) {
+    const start = text.indexOf("eyJ", index);
+    if (start < 0) {
+      output += text.slice(index);
+      break;
+    }
+    const previous = start === 0 ? "" : (text[start - 1] ?? "");
+    if (/[A-Za-z0-9_-]/.test(previous)) {
+      output += text.slice(index, start + 3);
+      index = start + 3;
+      continue;
+    }
+    const end = readJwtEnd(text, start);
+    if (end > start) {
+      output += text.slice(index, start) + REDACTED;
+      index = end;
+      continue;
+    }
+    output += text.slice(index, start + 3);
+    index = start + 3;
+  }
+  return output;
+}
+
+function readJwtEnd(text: string, start: number): number {
+  let cursor = start;
+  for (let part = 0; part < 3; part += 1) {
+    const segmentStart = cursor;
+    while (cursor < text.length && isJwtChar(text[cursor] ?? "")) {
+      cursor += 1;
+    }
+    if (cursor === segmentStart) {
+      return -1;
+    }
+    if (part < 2) {
+      if (text[cursor] !== ".") {
+        return -1;
+      }
+      cursor += 1;
+    }
+  }
+  const next = text[cursor] ?? "";
+  if (next && isJwtChar(next)) {
+    return -1;
+  }
+  return cursor;
+}
+
+function isJwtChar(char: string): boolean {
+  return /[A-Za-z0-9_-]/.test(char);
 }
 
 function redactEmails(text: string): string {

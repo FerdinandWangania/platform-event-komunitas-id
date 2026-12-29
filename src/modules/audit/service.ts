@@ -135,6 +135,7 @@ function normalizeMetadata(
     throw new AuditValidationError("Metadata audit harus berupa objek biasa.");
   }
 
+  assertSupportedMetadata(metadata);
   assertMetadataBytes(metadata);
   assertMetadataShape(metadata, [], 0);
 
@@ -168,6 +169,33 @@ function assertFieldFormat(key: string, value: unknown): void {
     throw new AuditValidationError(
       "Metadata audit tidak boleh memuat token, kredensial, atau isi pesan.",
     );
+  }
+}
+
+function assertSupportedMetadata(
+  value: unknown,
+  ancestors: object[] = [],
+): void {
+  if (typeof value === "bigint") {
+    throw new AuditValidationError(
+      "Metadata audit tidak mendukung tipe bigint.",
+    );
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  if (ancestors.includes(value)) {
+    throw new AuditValidationError("Metadata audit tidak boleh circular.");
+  }
+  const next = [...ancestors, value];
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSupportedMetadata(item, next);
+    }
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    assertSupportedMetadata((value as Record<string, unknown>)[key], next);
   }
 }
 
