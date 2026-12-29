@@ -343,12 +343,52 @@ describe("logger terstruktur", () => {
     expect(text).toContain("status_code: 201");
     expect(text).toContain("error_code=ECONNREFUSED");
     expect(text).toContain("country_code=ID");
-    expect(text).toContain("cache_key=abc");
+    expect(text).not.toContain("cache_key=abc");
     expect(text).toContain("authorization: denied");
 
     const bearer = secret();
     const hidden = redactText(`authorization: Bearer ${bearer}`);
     expect(hidden).not.toContain(bearer);
+
+    const opaque = "opaqueShort";
+    const digest = "digest-response-secret";
+    const code = secret();
+    const key = secret();
+    expect(redactText(`authorization=${opaque}`)).not.toContain(opaque);
+    expect(
+      redactText(`Authorization: Digest username="bob", response="${digest}"`),
+    ).not.toContain(digest);
+    expect(redactText(`/callback?code=${code}&key=${key}`)).not.toContain(code);
+    expect(redactText(`/callback?code=${code}&key=${key}`)).not.toContain(key);
+
+    const verification = secret();
+    const reset = secret();
+    const privateKey = secret();
+    const encryption = secret();
+    const bare = redactText(
+      `code=${code} verification_code=${verification} reset_code=${reset} key=${key} private_key=${privateKey} encryption_key=${encryption}`,
+    );
+    expect(bare).not.toContain(code);
+    expect(bare).not.toContain(verification);
+    expect(bare).not.toContain(reset);
+    expect(bare).not.toContain(key);
+    expect(bare).not.toContain(privateKey);
+    expect(bare).not.toContain(encryption);
+
+    const token = secret();
+    expect(redactText(`authorization: denied ${token}`)).not.toContain(token);
+    expect(redactText(`authorization: Token ${token}`)).not.toContain(token);
+    expect(redactText("authorization: failed")).toContain(
+      "authorization: failed",
+    );
+
+    const nextLine = secret();
+    expect(redactText(`password:\n${nextLine}`)).not.toContain(nextLine);
+
+    const remember = secret();
+    expect(redactText(`cookie=theme=a; remember_me=${remember}`)).not.toContain(
+      remember,
+    );
   });
 
   it("telepon Indonesia diredaksi tanpa merusak UUID atau angka panjang", () => {

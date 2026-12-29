@@ -172,30 +172,52 @@ function assertFieldFormat(key: string, value: unknown): void {
   }
 }
 
-function assertSupportedMetadata(
-  value: unknown,
-  ancestors: object[] = [],
-): void {
-  if (typeof value === "bigint") {
-    throw new AuditValidationError(
-      "Metadata audit tidak mendukung tipe bigint.",
-    );
-  }
-  if (value === null || typeof value !== "object") {
-    return;
-  }
-  if (ancestors.includes(value)) {
-    throw new AuditValidationError("Metadata audit tidak boleh circular.");
-  }
-  const next = [...ancestors, value];
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      assertSupportedMetadata(item, next);
+function assertSupportedMetadata(root: unknown): void {
+  const stack: Array<{ value: unknown; depth: number; exit?: boolean }> = [
+    { value: root, depth: 0 },
+  ];
+  const visiting = new Set<object>();
+
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) {
+      break;
     }
-    return;
-  }
-  for (const key of Object.keys(value)) {
-    assertSupportedMetadata((value as Record<string, unknown>)[key], next);
+    const { value, depth } = current;
+    if (current.exit) {
+      if (value && typeof value === "object") {
+        visiting.delete(value);
+      }
+      continue;
+    }
+    if (typeof value === "bigint") {
+      throw new AuditValidationError(
+        "Metadata audit tidak mendukung tipe bigint.",
+      );
+    }
+    if (value === null || typeof value !== "object") {
+      continue;
+    }
+    if (depth > MAX_METADATA_DEPTH) {
+      throw new AuditValidationError("Metadata audit terlalu dalam.");
+    }
+    if (visiting.has(value)) {
+      throw new AuditValidationError("Metadata audit tidak boleh circular.");
+    }
+    visiting.add(value);
+    stack.push({ value, depth, exit: true });
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        stack.push({ value: item, depth: depth + 1 });
+      }
+      continue;
+    }
+    for (const key of Object.keys(value)) {
+      stack.push({
+        value: (value as Record<string, unknown>)[key],
+        depth: depth + 1,
+      });
+    }
   }
 }
 

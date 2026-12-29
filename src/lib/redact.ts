@@ -107,6 +107,12 @@ const FREE_TEXT_SECRET_PARTS = new Set([
   "authorization",
 ]);
 
+const SAFE_AUTHORIZATION_VALUES = new Set(["denied", "failed"]);
+
+const SAFE_STATUS_CODE = /^\d{3}$/;
+const SAFE_COUNTRY_CODE = /^[A-Za-z]{2}$/;
+const SAFE_FREE_ERROR_CODE = /^[A-Z][A-Z0-9_]*$/;
+
 const SAFE_CODE = /^[A-Za-z0-9_.-]{1,32}$/;
 const SAFE_ERROR_CODE = /^[A-Z][A-Z0-9_]{1,63}$/;
 const SAFE_FILE_NAME = /^[A-Za-z0-9._-]{1,64}$/;
@@ -409,7 +415,7 @@ function redactSecretAssignments(text: string): string {
     }
     const keyEnd = readKeyEnd(text, keyStart);
     let cursor = keyEnd;
-    while (text[cursor] === " " || text[cursor] === "\t") {
+    while (isHorizontalSpace(text[cursor] ?? "")) {
       cursor += 1;
     }
     const separator = text[cursor];
@@ -420,9 +426,7 @@ function redactSecretAssignments(text: string): string {
     }
     const key = text.slice(keyStart, keyEnd);
     cursor += 1;
-    while (text[cursor] === " " || text[cursor] === "\t") {
-      cursor += 1;
-    }
+    cursor = skipValueLead(text, cursor);
     if (!isFreeTextSecretKey(key)) {
       output += text.slice(index, cursor);
       index = cursor;
@@ -432,6 +436,11 @@ function redactSecretAssignments(text: string): string {
     if (valueEnd <= cursor) {
       output += text.slice(index, cursor);
       index = cursor;
+      continue;
+    }
+    if (isSafeDiagnosticAssignment(key, text.slice(cursor, valueEnd))) {
+      output += text.slice(index, valueEnd);
+      index = valueEnd;
       continue;
     }
     output += text.slice(index, cursor) + REDACTED;
@@ -467,9 +476,30 @@ function isKeyChar(char: string): boolean {
   return /[A-Za-z0-9_-]/.test(char);
 }
 
+function isHorizontalSpace(char: string): boolean {
+  return char === " " || char === "\t";
+}
+
+function skipValueLead(text: string, start: number): number {
+  let cursor = start;
+  while (cursor < text.length) {
+    const char = text[cursor] ?? "";
+    if (char === " " || char === "\t" || char === "\n" || char === "\r") {
+      cursor += 1;
+      continue;
+    }
+    break;
+  }
+  return cursor;
+}
+
 function isFreeTextSecretKey(key: string): boolean {
   const parts = fieldParts(key);
   if (parts.some((part) => FREE_TEXT_SECRET_PARTS.has(part))) {
+    return true;
+  }
+  const last = parts[parts.length - 1];
+  if (last === "code" || last === "key") {
     return true;
   }
   const normalized = normalizeFieldName(key);
@@ -478,6 +508,21 @@ function isFreeTextSecretKey(key: string): boolean {
     normalized.includes("accesstoken") ||
     normalized.includes("refreshtoken")
   );
+}
+
+function isSafeDiagnosticAssignment(key: string, rawValue: string): boolean {
+  const normalized = normalizeFieldName(key);
+  const value = rawValue.trim();
+  if (normalized === "statuscode") {
+    return SAFE_STATUS_CODE.test(value);
+  }
+  if (normalized === "countrycode") {
+    return SAFE_COUNTRY_CODE.test(value);
+  }
+  if (normalized === "errorcode") {
+    return SAFE_FREE_ERROR_CODE.test(value);
+  }
+  return false;
 }
 
 function readSecretValueEnd(text: string, start: number, key: string): number {
@@ -512,21 +557,31 @@ function readSecretValueEnd(text: string, start: number, key: string): number {
     cursor += 1;
   }
 
-  const value = text.slice(start, cursor);
-  if (
-    fieldParts(key).includes("authorization") &&
-    !looksLikeCredential(value)
-  ) {
-    return start;
+  const parts = fieldParts(key);
+  if (parts.includes("authorization") || parts.includes("cookie")) {
+    const lineEnd = endOfLine(text, start);
+    const lineValue = text.slice(start, lineEnd).trim().toLowerCase();
+    if (
+      parts.includes("authorization") &&
+      SAFE_AUTHORIZATION_VALUES.has(lineValue)
+    ) {
+      return start;
+    }
+    return lineEnd;
   }
   return cursor;
 }
 
-function looksLikeCredential(value: string): boolean {
-  if (/^(?:bearer|basic|digest|token)\b/i.test(value)) {
-    return true;
+function endOfLine(text: string, start: number): number {
+  let cursor = start;
+  while (cursor < text.length) {
+    const char = text[cursor] ?? "";
+    if (char === "\n" || char === "\r") {
+      break;
+    }
+    cursor += 1;
   }
-  return value.length >= 20 && /^[A-Za-z0-9._\-+=\/]+$/.test(value);
+  return cursor;
 }
 
 function redactJwts(text: string): string {

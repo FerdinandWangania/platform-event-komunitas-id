@@ -316,6 +316,21 @@ describe("audit log", () => {
       }),
     ).rejects.toThrow(/bigint/);
 
+    let deep: Record<string, unknown> = { from: "admin" };
+    for (let i = 0; i < 20_000; i += 1) {
+      deep = { child: deep };
+    }
+    await expect(
+      auditService.record({
+        actorId: ACTOR_A,
+        communityId: COMMUNITY_A,
+        action: "role.changed",
+        resourceType: "community_member",
+        resourceId: ACTOR_B,
+        metadata: deep,
+      }),
+    ).rejects.toThrow(/terlalu dalam|terlalu besar|tidak boleh/);
+
     await expect(
       auditService.record({
         actorId: ACTOR_A,
