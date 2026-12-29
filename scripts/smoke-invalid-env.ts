@@ -4,6 +4,7 @@ import { existsSync, renameSync } from "node:fs";
 const CANARY = "CANARY_TOKEN_7F3A";
 const ENV_FILES = [".env.local", ".env"];
 const REQUIRED_NAMES = [
+  "SESSION_SECRET",
   "TOKEN_ENCRYPTION_KEY",
   "CREDENTIALS_ENCRYPTION_KEY",
   "JOB_RUNNER_SECRET",
@@ -82,14 +83,22 @@ async function main(): Promise<void> {
     });
 
     let output = "";
-    child.stdout?.on("data", (chunk: Buffer) => {
-      output += chunk.toString();
-    });
-    child.stderr?.on("data", (chunk: Buffer) => {
-      output += chunk.toString();
+    const sawExpectedOutput = new Promise<void>((resolve) => {
+      const onChunk = (chunk: Buffer) => {
+        output += chunk.toString();
+        if (
+          REQUIRED_NAMES.every((name) => output.includes(name)) &&
+          !output.includes(CANARY)
+        ) {
+          resolve();
+        }
+      };
+      child?.stdout?.on("data", onChunk);
+      child?.stderr?.on("data", onChunk);
     });
 
     await Promise.race([
+      sawExpectedOutput,
       new Promise<void>((resolve) => {
         child?.on("close", () => resolve());
       }),

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { parseEnv } from "node:util";
 
 /**
  * Muat `.env.local` lalu `.env` untuk skrip Node (migrate, drizzle-kit).
@@ -13,34 +14,11 @@ export function loadEnvFiles(cwd = process.cwd()): void {
       continue;
     }
 
-    const contents = readFileSync(filePath, "utf8");
-    for (const rawLine of contents.split(/\r?\n/)) {
-      const line = rawLine.trim().replace(/^export\s+/, "");
-      if (line.length === 0 || line.startsWith("#")) {
-        continue;
+    const parsed = parseEnv(readFileSync(filePath, "utf8"));
+    for (const [key, value] of Object.entries(parsed)) {
+      if (process.env[key] === undefined && value !== undefined) {
+        process.env[key] = value;
       }
-
-      const separator = line.indexOf("=");
-      if (separator <= 0) {
-        continue;
-      }
-
-      const key = line.slice(0, separator).trim();
-      if (key.length === 0 || process.env[key] !== undefined) {
-        continue;
-      }
-
-      process.env[key] = unquote(line.slice(separator + 1).trim());
     }
   }
-}
-
-function unquote(value: string): string {
-  if (
-    (value.startsWith('"') && value.endsWith('"')) ||
-    (value.startsWith("'") && value.endsWith("'"))
-  ) {
-    return value.slice(1, -1);
-  }
-  return value;
 }

@@ -1,13 +1,30 @@
 import postgres from "postgres";
+import { isLocalDatabaseHost } from "@/lib/env";
 
-const TEST_DB_PREFIX = "platform_event_qa_";
+const TEST_DB_PREFIX = "platform_event_test_";
 
-export function requireDatabaseUrl(): string {
-  const url = process.env.DATABASE_URL?.trim();
+export function requireTestDatabaseUrl(): string {
+  const url = process.env.TEST_DATABASE_URL?.trim();
   if (!url) {
-    throw new Error("DATABASE_URL wajib diisi untuk integration test.");
+    throw new Error(
+      "TEST_DATABASE_URL wajib diisi untuk integration test. Jangan memakai DATABASE_URL pengembangan.",
+    );
   }
   return url;
+}
+
+export function assertTestDatabaseUrl(connectionString: string): void {
+  assertDestructiveTestGuard(connectionString);
+  const databaseName = databaseNameFromUrl(connectionString);
+  if (!databaseName.includes("test")) {
+    throw new Error(
+      `Menolak database '${databaseName}'. Nama database test harus memuat 'test'.`,
+    );
+  }
+}
+
+export function requireDatabaseUrl(): string {
+  return requireTestDatabaseUrl();
 }
 
 export function databaseNameFromUrl(connectionString: string): string {
@@ -28,9 +45,38 @@ export function adminUrl(connectionString: string): string {
 }
 
 export function assertSafeTestDatabaseName(databaseName: string): void {
-  if (!databaseName.startsWith(TEST_DB_PREFIX)) {
+  if (process.env.APP_ENV !== "test") {
     throw new Error(
-      `Menolak mengubah database '${databaseName}'. Hanya nama berawalan ${TEST_DB_PREFIX} yang boleh dibuat atau dihapus oleh test.`,
+      "Menolak mengubah database. Operasi destruktif hanya diizinkan saat APP_ENV=test.",
+    );
+  }
+  if (
+    !databaseName.includes("test") ||
+    !databaseName.startsWith(TEST_DB_PREFIX)
+  ) {
+    throw new Error(
+      `Menolak mengubah database '${databaseName}'. Nama harus memuat 'test' dan berawalan ${TEST_DB_PREFIX}.`,
+    );
+  }
+}
+
+export function assertDestructiveTestGuard(connectionString: string): void {
+  if (process.env.APP_ENV !== "test") {
+    throw new Error(
+      "Menolak operasi database test. APP_ENV harus bernilai test.",
+    );
+  }
+
+  let hostname = "";
+  try {
+    hostname = new URL(connectionString).hostname;
+  } catch {
+    throw new Error("TEST_DATABASE_URL tidak valid.");
+  }
+
+  if (!isLocalDatabaseHost(hostname)) {
+    throw new Error(
+      "Menolak operasi database test. Host harus lokal (localhost, 127.0.0.1, ::1, atau db).",
     );
   }
 }
@@ -38,8 +84,9 @@ export function assertSafeTestDatabaseName(databaseName: string): void {
 export async function createEmptyTestDatabase(
   databaseName: string,
 ): Promise<string> {
-  assertSafeTestDatabaseName(databaseName);
   const sourceUrl = requireDatabaseUrl();
+  assertDestructiveTestGuard(sourceUrl);
+  assertSafeTestDatabaseName(databaseName);
   const sql = postgres(adminUrl(sourceUrl), {
     max: 1,
     prepare: false,
@@ -57,8 +104,10 @@ export async function createEmptyTestDatabase(
 }
 
 export async function dropTestDatabase(databaseName: string): Promise<void> {
+  const sourceUrl = requireDatabaseUrl();
+  assertDestructiveTestGuard(sourceUrl);
   assertSafeTestDatabaseName(databaseName);
-  const sql = postgres(adminUrl(requireDatabaseUrl()), {
+  const sql = postgres(adminUrl(sourceUrl), {
     max: 1,
     prepare: false,
     onnotice: () => undefined,

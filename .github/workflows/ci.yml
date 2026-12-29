@@ -25,7 +25,7 @@ jobs:
           POSTGRES_PASSWORD: ci-postgres-password
           POSTGRES_DB: platform_event_test
         ports:
-          - 5432:5432
+          - 127.0.0.1:5432:5432
         options: >-
           --health-cmd "pg_isready -U platform -d platform_event_test"
           --health-interval 10s
@@ -36,6 +36,7 @@ jobs:
       APP_BASE_URL: http://localhost:3000
       DATABASE_URL: postgresql://platform:ci-postgres-password@localhost:5432/platform_event_test
       DIRECT_DATABASE_URL: postgresql://platform:ci-postgres-password@localhost:5432/platform_event_test
+      TEST_DATABASE_URL: postgresql://platform:ci-postgres-password@localhost:5432/platform_event_test
       SESSION_SECRET: ci-session-secret-not-for-prod-01
       TOKEN_ENCRYPTION_KEY: ci-token-encryption-key-not-prod1
       CREDENTIALS_ENCRYPTION_KEY: ci-credentials-key-not-for-prod1
@@ -98,6 +99,13 @@ jobs:
           /tmp/gitleaks detect --source . --redact --verbose --exit-code 1 --config .gitleaks.toml
 
       - name: Build
+        env:
+          DATABASE_URL: postgresql://platform:ci-build-password-CANARY_TOKEN_7F3A@localhost:5432/platform_event_test
+          DIRECT_DATABASE_URL: postgresql://platform:ci-build-password-CANARY_TOKEN_7F3A@localhost:5432/platform_event_test
+          SESSION_SECRET: ci-build-session-CANARY_TOKEN_7F3A-secret
+          TOKEN_ENCRYPTION_KEY: ci-build-token-CANARY_TOKEN_7F3A-secret
+          CREDENTIALS_ENCRYPTION_KEY: ci-build-cred-CANARY_TOKEN_7F3A-secret
+          JOB_RUNNER_SECRET: ci-build-job-CANARY_TOKEN_7F3A-secretxx
         run: npm run build
 
       - name: Smoke startup env tidak valid

@@ -1,17 +1,35 @@
+import { readFileSync } from "node:fs";
 import { z } from "zod";
 
 const APP_ENVS = ["local", "test", "demo", "selfhost"] as const;
+
+/** Mode libpq yang diterima, peka huruf besar-kecil. */
+const SSL_MODES = [
+  "disable",
+  "allow",
+  "prefer",
+  "require",
+  "verify-ca",
+  "verify-full",
+] as const;
 
 const EXAMPLE_PLACEHOLDER_SECRETS = new Set([
   "ganti-dengan-string-acak-minimal-32-karakter",
 ]);
 
+const LOCAL_DATABASE_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "db"]);
+
 const postgresUrl = z
   .string()
   .min(1)
-  .refine(isPostgresUrl, { message: "harus berupa URL PostgreSQL" });
+  .refine(isPostgresUrl, { message: "harus berupa URL PostgreSQL" })
+  .refine(hasSafeSslQuery, { message: "parameter TLS tidak valid" });
 
 const secretValue = z.string().min(32);
+
+const httpUrl = z
+  .url()
+  .refine(isHttpUrl, { message: "harus berupa URL http atau https" });
 
 /**
  * Variabel yang wajib saat aplikasi mulai pada US-002.
@@ -21,9 +39,15 @@ const secretValue = z.string().min(32);
 export const envSchema = z
   .object({
     APP_ENV: z.enum(APP_ENVS),
-    APP_BASE_URL: z.url(),
+    APP_BASE_URL: httpUrl,
     DATABASE_URL: postgresUrl,
     DIRECT_DATABASE_URL: postgresUrl.optional(),
+    DATABASE_CA_CERT: z
+      .string()
+      .refine(isPemCertificate, { message: "harus berupa sertifikat PEM" })
+      .optional(),
+    DATABASE_CA_CERT_PATH: z.string().min(1).optional(),
+    DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(20).optional(),
     SESSION_SECRET: secretValue,
     TOKEN_ENCRYPTION_KEY: secretValue,
     CREDENTIALS_ENCRYPTION_KEY: secretValue,
@@ -39,6 +63,53 @@ export const envSchema = z
           code: "custom",
           path: [key],
           message: "placeholder tidak diizinkan",
+        });
+      }
+    }
+
+    if (
+      value.APP_ENV !== "local" &&
+      value.APP_ENV !== "test" &&
+      databasePassword(value.DATABASE_URL) === "ganti-password-lokal"
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["DATABASE_URL"],
+        message: "password placeholder tidak diizinkan",
+      });
+    }
+
+    if (value.DATABASE_CA_CERT && value.DATABASE_CA_CERT_PATH) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["DATABASE_CA_CERT"],
+        message: "pilih salah satu sumber sertifikat CA",
+      });
+      ctx.addIssue({
+        code: "custom",
+        path: ["DATABASE_CA_CERT_PATH"],
+        message: "pilih salah satu sumber sertifikat CA",
+      });
+    }
+
+    for (const key of ["DATABASE_URL", "DIRECT_DATABASE_URL"] as const) {
+      const url = value[key];
+      if (!url) {
+        continue;
+      }
+      if (!hasAllowedSslMode(url)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: "sslmode tidak diizinkan",
+        });
+      }
+      // Host remote selalu wajib TLS terverifikasi, di semua APP_ENV.
+      if (isRemoteDatabase(url) && !hasVerifiedTls(url)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: "database remote wajib TLS terverifikasi",
         });
       }
     }
@@ -68,11 +139,20 @@ let cachedEnv: AppEnv | undefined;
 export function parseEnv(
   source: Record<string, string | undefined> = process.env,
 ): AppEnv {
+  if (emptyToUndefined(source.PGSSLMODE)) {
+    throw new EnvValidationError(["PGSSLMODE"]);
+  }
+
   const result = envSchema.safeParse(normalizeEnvSource(source));
   if (!result.success) {
     throw new EnvValidationError(collectVariableNames(result.error));
   }
-  return result.data;
+
+  const caCert = resolveDatabaseCaCert(source);
+  return {
+    ...result.data,
+    DATABASE_CA_CERT: caCert,
+  };
 }
 
 export function loadEnv(): AppEnv {
@@ -97,19 +177,19 @@ export function formatEnvError(variableNames: string[]): string {
 export function getMigrationDatabaseUrl(
   source: Record<string, string | undefined> = process.env,
 ): string {
+  if (emptyToUndefined(source.PGSSLMODE)) {
+    throw new EnvValidationError(["PGSSLMODE"]);
+  }
+
   const direct = emptyToUndefined(source.DIRECT_DATABASE_URL);
   const pooled = emptyToUndefined(source.DATABASE_URL);
 
   if (direct) {
-    if (!isPostgresUrl(direct)) {
-      throw new EnvValidationError(["DIRECT_DATABASE_URL"]);
-    }
+    assertMigrationDatabaseUrl(direct, "DIRECT_DATABASE_URL");
     return direct;
   }
 
   if (source.DIRECT_DATABASE_URL !== undefined && direct === undefined) {
-    // Nilai direct ada tetapi kosong: jangan diam-diam memakai URL lain
-    // jika DATABASE_URL juga kosong.
     if (!pooled) {
       throw new EnvValidationError(["DIRECT_DATABASE_URL", "DATABASE_URL"]);
     }
@@ -119,10 +199,7 @@ export function getMigrationDatabaseUrl(
     throw new EnvValidationError(["DATABASE_URL"]);
   }
 
-  if (!isPostgresUrl(pooled)) {
-    throw new EnvValidationError(["DATABASE_URL"]);
-  }
-
+  assertMigrationDatabaseUrl(pooled, "DATABASE_URL");
   return pooled;
 }
 
@@ -134,14 +211,79 @@ export function isPlaceholderSecret(value: string): boolean {
   );
 }
 
+export function normalizeCaCert(value: string): string {
+  return value.replaceAll("\\n", "\n").trim();
+}
+
+export function resolveDatabaseCaCert(
+  source: Record<string, string | undefined> = process.env,
+): string | undefined {
+  const pem = emptyToUndefined(source.DATABASE_CA_CERT);
+  const path = emptyToUndefined(source.DATABASE_CA_CERT_PATH);
+
+  if (pem && path) {
+    throw new EnvValidationError(["DATABASE_CA_CERT", "DATABASE_CA_CERT_PATH"]);
+  }
+
+  if (pem) {
+    const normalized = normalizeCaCert(pem);
+    if (!isPemCertificate(normalized)) {
+      throw new EnvValidationError(["DATABASE_CA_CERT"]);
+    }
+    return normalized;
+  }
+
+  if (!path) {
+    return undefined;
+  }
+
+  try {
+    const contents = normalizeCaCert(
+      readFileSync(/* turbopackIgnore: true */ path, "utf8"),
+    );
+    if (!isPemCertificate(contents)) {
+      throw new EnvValidationError(["DATABASE_CA_CERT_PATH"]);
+    }
+    return contents;
+  } catch (error) {
+    if (error instanceof EnvValidationError) {
+      throw error;
+    }
+    throw new EnvValidationError(["DATABASE_CA_CERT_PATH"]);
+  }
+}
+
+export function normalizeHostname(hostname: string): string {
+  return hostname.replace(/\.+$/, "").toLowerCase();
+}
+
+export function isLocalDatabaseHost(hostname: string): boolean {
+  return LOCAL_DATABASE_HOSTS.has(normalizeHostname(hostname));
+}
+
+function assertMigrationDatabaseUrl(url: string, key: string): void {
+  if (
+    !isPostgresUrl(url) ||
+    !hasSafeSslQuery(url) ||
+    !hasAllowedSslMode(url) ||
+    (isRemoteDatabase(url) && !hasVerifiedTls(url))
+  ) {
+    throw new EnvValidationError([key]);
+  }
+}
+
 function normalizeEnvSource(
   source: Record<string, string | undefined>,
 ): Record<string, string | undefined> {
+  const ca = emptyToUndefined(source.DATABASE_CA_CERT);
   return {
     APP_ENV: emptyToUndefined(source.APP_ENV),
     APP_BASE_URL: emptyToUndefined(source.APP_BASE_URL),
     DATABASE_URL: emptyToUndefined(source.DATABASE_URL),
     DIRECT_DATABASE_URL: emptyToUndefined(source.DIRECT_DATABASE_URL),
+    DATABASE_CA_CERT: ca ? normalizeCaCert(ca) : undefined,
+    DATABASE_CA_CERT_PATH: emptyToUndefined(source.DATABASE_CA_CERT_PATH),
+    DATABASE_POOL_MAX: emptyToUndefined(source.DATABASE_POOL_MAX),
     SESSION_SECRET: emptyToUndefined(source.SESSION_SECRET),
     TOKEN_ENCRYPTION_KEY: emptyToUndefined(source.TOKEN_ENCRYPTION_KEY),
     CREDENTIALS_ENCRYPTION_KEY: emptyToUndefined(
@@ -170,7 +312,91 @@ function emptyToUndefined(value: string | undefined): string | undefined {
 function isPostgresUrl(value: string): boolean {
   try {
     const url = new URL(value);
-    return url.protocol === "postgres:" || url.protocol === "postgresql:";
+    return (
+      (url.protocol === "postgres:" || url.protocol === "postgresql:") &&
+      url.hostname.length > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+function hasSafeSslQuery(value: string): boolean {
+  try {
+    const url = new URL(value);
+    if (url.searchParams.has("ssl") || url.searchParams.has("sslrootcert")) {
+      return false;
+    }
+
+    const keys = [...url.searchParams.keys()];
+    if (new Set(keys).size !== keys.length) {
+      return false;
+    }
+
+    const sslmode = url.searchParams.get("sslmode");
+    return (
+      sslmode === null || (SSL_MODES as readonly string[]).includes(sslmode)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function hasAllowedSslMode(value: string): boolean {
+  try {
+    const sslmode = new URL(value).searchParams.get("sslmode");
+    // prefer/allow dapat mengirim startup tanpa TLS. require tidak
+    // memverifikasi sertifikat pada klien libpq/postgres.js.
+    return (
+      sslmode === null ||
+      sslmode === "disable" ||
+      sslmode === "require" ||
+      sslmode === "verify-ca" ||
+      sslmode === "verify-full"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function isPemCertificate(value: string): boolean {
+  return (
+    value.includes("BEGIN CERTIFICATE") && value.includes("END CERTIFICATE")
+  );
+}
+
+function databasePassword(connectionString: string): string {
+  try {
+    return decodeURIComponent(new URL(connectionString).password);
+  } catch {
+    return "";
+  }
+}
+
+function isRemoteDatabase(connectionString: string): boolean {
+  try {
+    return !isLocalDatabaseHost(new URL(connectionString).hostname);
+  } catch {
+    return true;
+  }
+}
+
+function hasVerifiedTls(connectionString: string): boolean {
+  try {
+    const sslmode = new URL(connectionString).searchParams.get("sslmode");
+    // verify-ca diterima karena rantai sertifikat tetap diverifikasi
+    // (rejectUnauthorized: true). verify-full tetap disarankan karena
+    // juga memeriksa nama host.
+    return sslmode === "verify-full" || sslmode === "verify-ca";
   } catch {
     return false;
   }

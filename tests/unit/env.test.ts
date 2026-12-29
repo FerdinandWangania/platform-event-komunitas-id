@@ -54,7 +54,17 @@ describe("validasi environment", () => {
     const cases: Array<[string, Record<string, string>]> = [
       ["APP_ENV", { APP_ENV: "unknown" }],
       ["APP_BASE_URL", { APP_BASE_URL: "bukan-url" }],
+      ["APP_BASE_URL", { APP_BASE_URL: "ftp://localhost:3000" }],
       ["DATABASE_URL", { DATABASE_URL: "mysql://localhost/db" }],
+      ["DATABASE_URL", { DATABASE_URL: "postgresql:///platform_event" }],
+      [
+        "DATABASE_URL",
+        { DATABASE_URL: "postgresql://localhost/db?sslmode=verify_full" },
+      ],
+      [
+        "DATABASE_URL",
+        { DATABASE_URL: "postgresql://localhost/db?sslmode=REQUIRE" },
+      ],
       ["SESSION_SECRET", { SESSION_SECRET: "terlalu-pendek" }],
     ];
 
@@ -151,6 +161,135 @@ describe("validasi environment", () => {
     expect(formatEnvError(["SESSION_SECRET", "DATABASE_URL"])).toBe(
       "Environment tidak valid. Periksa variabel: DATABASE_URL, SESSION_SECRET.",
     );
+  });
+
+  it("menolak password placeholder di demo dan selfhost", () => {
+    expect(() =>
+      parseEnv(
+        validEnv({
+          APP_ENV: "demo",
+          DATABASE_URL:
+            "postgresql://platform:ganti-password-lokal@db.example.test:5432/platform_event?sslmode=verify-full",
+        }),
+      ),
+    ).toThrow(EnvValidationError);
+  });
+
+  it("mewajibkan TLS terverifikasi untuk semua host remote", () => {
+    const remote =
+      "postgresql://platform:secret-bukan-placeholder-32chars@db.example.test:5432/platform_event";
+    for (const appEnv of ["local", "test", "demo", "selfhost"]) {
+      expect(() =>
+        parseEnv(validEnv({ APP_ENV: appEnv, DATABASE_URL: remote })),
+      ).toThrow(EnvValidationError);
+      expect(() =>
+        parseEnv(
+          validEnv({
+            APP_ENV: appEnv,
+            DATABASE_URL: `${remote}?sslmode=require`,
+          }),
+        ),
+      ).toThrow(EnvValidationError);
+      expect(() =>
+        parseEnv(
+          validEnv({
+            APP_ENV: appEnv,
+            DATABASE_URL: `${remote}?sslmode=prefer`,
+          }),
+        ),
+      ).toThrow(EnvValidationError);
+    }
+
+    expect(
+      parseEnv(
+        validEnv({
+          APP_ENV: "local",
+          DATABASE_URL: `${remote}?sslmode=verify-full`,
+        }),
+      ).APP_ENV,
+    ).toBe("local");
+    expect(
+      parseEnv(
+        validEnv({
+          APP_ENV: "demo",
+          DATABASE_URL: `${remote}?sslmode=verify-ca`,
+        }),
+      ).APP_ENV,
+    ).toBe("demo");
+  });
+
+  it("mengenali host Supabase dengan titik di akhir sebagai remote", () => {
+    expect(() =>
+      parseEnv(
+        validEnv({
+          DATABASE_URL:
+            "postgresql://platform:secret-bukan-placeholder-32chars@xxx.supabase.co.:5432/postgres",
+        }),
+      ),
+    ).toThrow(EnvValidationError);
+    expect(
+      parseEnv(
+        validEnv({
+          DATABASE_URL:
+            "postgresql://platform:secret-bukan-placeholder-32chars@xxx.supabase.co.:5432/postgres?sslmode=verify-full",
+        }),
+      ).DATABASE_URL,
+    ).toContain("supabase.co.");
+  });
+
+  it("menolak sslmode prefer/allow, parameter ganda, ssl, sslrootcert, dan PGSSLMODE", () => {
+    const rejected = [
+      { DATABASE_URL: "postgresql://localhost/db?sslmode=prefer" },
+      { DATABASE_URL: "postgresql://localhost/db?sslmode=allow" },
+      {
+        DATABASE_URL:
+          "postgresql://localhost/db?sslmode=verify-full&sslmode=disable",
+      },
+      { DATABASE_URL: "postgresql://localhost/db?ssl=true" },
+      { DATABASE_URL: "postgresql://localhost/db?sslrootcert=/tmp/ca.pem" },
+      { PGSSLMODE: "require" },
+    ];
+
+    for (const override of rejected) {
+      expect(() => parseEnv(validEnv(override))).toThrow(EnvValidationError);
+    }
+
+    try {
+      parseEnv(validEnv({ PGSSLMODE: "require" }));
+      throw new Error("seharusnya gagal");
+    } catch (error) {
+      expect((error as EnvValidationError).variableNames).toContain(
+        "PGSSLMODE",
+      );
+      expect((error as Error).message).not.toContain("require");
+    }
+  });
+
+  it("menerima DATABASE_CA_CERT berbentuk PEM", () => {
+    const pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----";
+    expect(
+      parseEnv(validEnv({ DATABASE_CA_CERT: pem })).DATABASE_CA_CERT,
+    ).toContain("BEGIN CERTIFICATE");
+  });
+
+  it("membaca DATABASE_CA_CERT_PATH dan menolak path yang tidak bisa dibaca", () => {
+    const pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----";
+    const dir = mkdtempSync(join(tmpdir(), "db-ca-"));
+    const path = join(dir, "ca.pem");
+    writeFileSync(path, pem);
+
+    expect(
+      parseEnv(validEnv({ DATABASE_CA_CERT_PATH: path })).DATABASE_CA_CERT,
+    ).toContain("BEGIN CERTIFICATE");
+
+    try {
+      parseEnv(validEnv({ DATABASE_CA_CERT_PATH: join(dir, "hilang.pem") }));
+      throw new Error("seharusnya gagal");
+    } catch (error) {
+      expect((error as EnvValidationError).variableNames).toContain(
+        "DATABASE_CA_CERT_PATH",
+      );
+    }
   });
 
   it("TC-002-13 menolak migration jika kedua URL database kosong", () => {

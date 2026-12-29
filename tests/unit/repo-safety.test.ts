@@ -1,8 +1,22 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { sslOptions } from "@/db/client";
-import { assertSafeTestDatabaseName } from "../helpers/postgres-admin";
+import {
+  assertDestructiveTestGuard,
+  assertSafeTestDatabaseName,
+  assertTestDatabaseUrl,
+} from "../helpers/postgres-admin";
+
+const ORIGINAL_APP_ENV = process.env.APP_ENV;
+
+afterEach(() => {
+  if (ORIGINAL_APP_ENV === undefined) {
+    delete process.env.APP_ENV;
+  } else {
+    process.env.APP_ENV = ORIGINAL_APP_ENV;
+  }
+});
 
 describe("keamanan repository dan database test", () => {
   it("TC-002-27 mengabaikan .env lokal dan hanya melacak .env.example", () => {
@@ -17,6 +31,8 @@ describe("keamanan repository dan database test", () => {
     const example = readFileSync(".env.example", "utf8");
     expect(example).toContain("DATABASE_URL=");
     expect(example).toContain("SESSION_SECRET=ganti-dengan-string-acak");
+    expect(example).toContain("sslmode=verify-full");
+    expect(example).toContain("DATABASE_CA_CERT_PATH");
     expect(example).not.toMatch(/sk_live|AKIA|BEGIN PRIVATE KEY/i);
   });
 
@@ -28,6 +44,7 @@ describe("keamanan repository dan database test", () => {
   });
 
   it("TC-002-30 menolak pembersihan database di luar prefix test", () => {
+    process.env.APP_ENV = "test";
     expect(() => assertSafeTestDatabaseName("platform_event")).toThrow(
       /Menolak mengubah database/,
     );
@@ -35,19 +52,78 @@ describe("keamanan repository dan database test", () => {
       /Menolak mengubah database/,
     );
     expect(() =>
-      assertSafeTestDatabaseName("platform_event_qa_migrate"),
+      assertSafeTestDatabaseName("platform_event_test_migrate"),
+    ).not.toThrow();
+    expect(() =>
+      assertTestDatabaseUrl(
+        "postgresql://platform:contoh@localhost:5432/platform_event",
+      ),
+    ).toThrow(/harus memuat 'test'/);
+    expect(() =>
+      assertTestDatabaseUrl(
+        "postgresql://platform:contoh@localhost:5432/platform_event_test",
+      ),
     ).not.toThrow();
   });
 
-  it("sslmode=require mengenkripsi tanpa memaksa verifikasi sertifikat lokal", () => {
+  it("menolak operasi destruktif jika host bukan lokal atau APP_ENV bukan test", () => {
+    process.env.APP_ENV = "local";
+    expect(() =>
+      assertSafeTestDatabaseName("platform_event_test_migrate"),
+    ).toThrow(/APP_ENV=test/);
+    expect(() =>
+      assertDestructiveTestGuard(
+        "postgresql://platform:contoh@localhost:5432/platform_event_test",
+      ),
+    ).toThrow(/APP_ENV harus bernilai test/);
+
+    process.env.APP_ENV = "test";
+    expect(() =>
+      assertDestructiveTestGuard(
+        "postgresql://platform:contoh@db.example.test:5432/platform_event_test",
+      ),
+    ).toThrow(/Host harus lokal/);
+    expect(() =>
+      assertTestDatabaseUrl(
+        "postgresql://platform:contoh@xxx.supabase.co.:5432/platform_event_test",
+      ),
+    ).toThrow(/Host harus lokal/);
+  });
+
+  it("TLS klien selalu memverifikasi sertifikat", () => {
     expect(
       sslOptions(
         "postgresql://platform:contoh@localhost:5432/platform_event?sslmode=require",
       ),
-    ).toEqual({ rejectUnauthorized: false });
-    expect(
-      sslOptions("postgresql://platform:contoh@db.supabase.co:5432/postgres"),
     ).toEqual({ rejectUnauthorized: true });
+    expect(
+      sslOptions(
+        "postgresql://platform:contoh@db.supabase.co:5432/postgres?sslmode=verify-full",
+      ),
+    ).toEqual({ rejectUnauthorized: true });
+    expect(
+      sslOptions(
+        "postgresql://platform:contoh@db.supabase.co.:5432/postgres?sslmode=verify-full",
+        "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
+      ),
+    ).toEqual({
+      rejectUnauthorized: true,
+      ca: "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
+    });
+    expect(
+      sslOptions(
+        "postgresql://platform:contoh@db.example.test:5432/postgres?sslmode=verify-ca",
+      ),
+    ).toEqual({
+      rejectUnauthorized: true,
+      checkServerIdentity: expect.any(Function),
+    });
+    expect(
+      sslOptions("postgresql://platform:contoh@localhost:5432/platform_event"),
+    ).toBeUndefined();
+    expect(readFileSync("src/db/client.ts", "utf8")).not.toContain(
+      "rejectUnauthorized: false",
+    );
   });
 
   it("TC-002-31 menempatkan file fondasi sesuai struktur yang disepakati", () => {
@@ -55,6 +131,9 @@ describe("keamanan repository dan database test", () => {
     expect(readFileSync("src/db/client.ts", "utf8")).toContain("drizzle");
     expect(readFileSync("drizzle/0000_initial.sql", "utf8")).toContain(
       "pgcrypto",
+    );
+    expect(readFileSync("drizzle.config.ts", "utf8")).toContain(
+      "tidak memakai kebijakan TLS aplikasi",
     );
   });
 });

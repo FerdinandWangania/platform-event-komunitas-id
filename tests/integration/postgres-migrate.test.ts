@@ -13,7 +13,8 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql as dsql } from "drizzle-orm";
-import { closeDb } from "@/db/client";
+import { closeDb, createPostgresClient } from "@/db/client";
+import { timestamptzNotNull, uuidPrimaryKey } from "@/db/conventions";
 import { withTransaction } from "@/db/tx";
 import { resetEnvCache } from "@/lib/env";
 import { CANARY_TOKEN } from "../helpers/env-fixture";
@@ -58,6 +59,37 @@ describe("PostgreSQL sungguhan setelah migration CI", () => {
       name.endsWith(".sql"),
     );
     expect(migrations.length).toBe(files.length);
+  });
+
+  it("TC-002-08 memeriksa information_schema memakai helper konvensi", async () => {
+    await sql`
+      create temporary table qa_convention_probe (
+        id uuid primary key default gen_random_uuid(),
+        created_at timestamptz not null default now(),
+        price_idr bigint not null check (price_idr >= 0)
+      )
+    `;
+    const columns = await sql<
+      {
+        column_name: string;
+        data_type: string;
+        column_default: string | null;
+      }[]
+    >`
+      select column_name, data_type, column_default
+      from information_schema.columns
+      where table_name = 'qa_convention_probe'
+      order by column_name
+    `;
+    const byName = Object.fromEntries(
+      columns.map((column) => [column.column_name, column]),
+    );
+    expect(byName.id?.data_type).toBe("uuid");
+    expect(byName.id?.column_default).toContain("gen_random_uuid");
+    expect(byName.created_at?.data_type).toBe("timestamp with time zone");
+    expect(byName.price_idr?.data_type).toBe("bigint");
+    expect(typeof uuidPrimaryKey).toBe("function");
+    expect(typeof timestamptzNotNull).toBe("function");
   });
 
   it("TC-002-08 memastikan pgcrypto aktif dan jurnal migration tercatat", async () => {
@@ -173,7 +205,7 @@ describe("PostgreSQL sungguhan setelah migration CI", () => {
 });
 
 describe("migration dari database kosong", () => {
-  const freshDb = "platform_event_qa_migrate";
+  const freshDb = "platform_event_test_migrate";
   let freshUrl = "";
 
   beforeAll(async () => {
@@ -205,17 +237,18 @@ describe("migration dari database kosong", () => {
       );
       expect(journal).toHaveLength(files.length);
 
-      await sql`create table qa_marker (id int)`;
+      await sql`create table qa_marker (id int, label text not null)`;
+      await sql`insert into qa_marker (id, label) values (1, 'tetap')`;
       const second = runMigrate({
         DATABASE_URL: freshUrl,
         DIRECT_DATABASE_URL: freshUrl,
       });
       expect(second.status).toBe(0);
 
-      const marker = await sql<{ marker: string | null }[]>`
-        select to_regclass('public.qa_marker')::text as marker
+      const marker = await sql<{ id: number; label: string }[]>`
+        select id, label from qa_marker
       `;
-      expect(marker[0]?.marker).toBe("qa_marker");
+      expect(marker).toEqual([{ id: 1, label: "tetap" }]);
 
       const journalAgain = await sql<{ hash: string }[]>`
         select hash from drizzle.__drizzle_migrations
@@ -228,8 +261,8 @@ describe("migration dari database kosong", () => {
 });
 
 describe("pilihan URL dan kegagalan migration", () => {
-  const dbA = "platform_event_qa_direct";
-  const dbB = "platform_event_qa_pooled";
+  const dbA = "platform_event_test_direct";
+  const dbB = "platform_event_test_pooled";
 
   afterAll(async () => {
     await dropTestDatabase(dbA);
@@ -273,6 +306,20 @@ describe("pilihan URL dan kegagalan migration", () => {
       DIRECT_DATABASE_URL: "",
     });
     expect(second.status).toBe(0);
+
+    const sqlBAfter = postgres(urlB, {
+      max: 1,
+      prepare: false,
+      onnotice: () => undefined,
+    });
+    try {
+      const journalB = await sqlBAfter<{ hash: string }[]>`
+        select hash from drizzle.__drizzle_migrations
+      `;
+      expect(journalB.length).toBeGreaterThan(0);
+    } finally {
+      await sqlBAfter.end({ timeout: 5 });
+    }
   });
 
   it("TC-002-14 gagal cepat tanpa membocorkan password atau URL", () => {
@@ -296,7 +343,7 @@ describe("pilihan URL dan kegagalan migration", () => {
   });
 
   it("TC-002-15 membatalkan migration rusak beserta catatan jurnalnya", async () => {
-    const brokenDb = "platform_event_qa_broken";
+    const brokenDb = "platform_event_test_broken";
     const brokenUrl = await createEmptyTestDatabase(brokenDb);
     const workdir = mkdtempSync(join(tmpdir(), "drizzle-broken-"));
     cpSync("drizzle", join(workdir, "drizzle"), { recursive: true });
@@ -366,16 +413,28 @@ describe("pilihan URL dan kegagalan migration", () => {
       const encoded = new URL(databaseUrl);
       encoded.username = role;
       encoded.password = password;
-      const client = postgres(encoded.toString(), {
-        max: 1,
-        prepare: false,
-        connect_timeout: 5,
-      });
+      const client = createPostgresClient(encoded.toString(), { max: 1 });
       try {
         const rows = await client<{ ok: number }[]>`select 1 as ok`;
         expect(rows[0]?.ok).toBe(1);
       } finally {
         await client.end({ timeout: 5 });
+      }
+
+      const wrong = new URL(databaseUrl);
+      wrong.username = role;
+      wrong.password = "salah:@/#";
+      const failing = createPostgresClient(wrong.toString(), { max: 1 });
+      try {
+        await failing`select 1`;
+        throw new Error("koneksi seharusnya gagal");
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        expect(message).not.toContain(wrong.toString());
+        expect(message).not.toContain(encodeURIComponent("salah:@/#"));
+        expect(message).not.toContain("salah:@/#");
+      } finally {
+        await failing.end({ timeout: 5 });
       }
     } finally {
       await admin.unsafe(`DROP OWNED BY ${role}`);

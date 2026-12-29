@@ -53,7 +53,11 @@ Jangan mengubah tabel langsung lewat aplikasi database. Tambah atau ubah schema 
    openssl rand -hex 32
    ```
 
-   Jika Anda mengganti `POSTGRES_PASSWORD`, samakan juga password di `DATABASE_URL` dan `DIRECT_DATABASE_URL`.
+   Jika Anda mengganti `POSTGRES_PASSWORD`, samakan juga password di `DATABASE_URL`, `DIRECT_DATABASE_URL`, dan `TEST_DATABASE_URL`.
+
+   `sslmode` di URL database peka huruf besar-kecil. Host lokal (`localhost`, `127.0.0.1`, `::1`, atau `db`) boleh tanpa TLS. Host lain, termasuk Supabase dan nama dengan titik di akhir seperti `xxx.supabase.co.`, wajib `sslmode=verify-full` atau `sslmode=verify-ca`. Mode `prefer` dan `allow` ditolak karena dapat mengirim data awal tanpa enkripsi. Mode `require` tidak dipakai untuk host remote karena tidak memverifikasi sertifikat. Jangan set `PGSSLMODE`, dan jangan taruh parameter `ssl` atau `sslrootcert` di URL.
+
+   Untuk TLS terverifikasi ke Supabase atau server lain, unduh sertifikat CA dari dashboard, simpan di luar git, lalu isi salah satu: `DATABASE_CA_CERT` (isi PEM) atau `DATABASE_CA_CERT_PATH` (path file). Jika path tidak bisa dibaca, aplikasi menolak mulai. Aktifkan juga **Enforce SSL** di pengaturan database Supabase.
 
 3. Install dependency dari lockfile:
 
@@ -81,10 +85,23 @@ Jangan mengubah tabel langsung lewat aplikasi database. Tambah atau ubah schema 
    docker compose exec db pg_isready -U platform -d platform_event
    ```
 
+   Buat database khusus test. Namanya wajib memuat kata `test`:
+
+   ```bash
+   docker compose exec db createdb -U platform platform_event_test
+   ```
+
 5. Jalankan migration pada database kosong:
 
    ```bash
    npm run db:migrate
+   ```
+
+   Untuk database test:
+
+   ```bash
+   set -a && source .env.local && set +a
+   DATABASE_URL="$TEST_DATABASE_URL" DIRECT_DATABASE_URL="$TEST_DATABASE_URL" npm run db:migrate
    ```
 
    Perintah ini membaca file di folder `drizzle/` dan mencatat migration yang sudah jalan. Aman diulang: migration yang sudah diterapkan tidak dijalankan dua kali.
@@ -116,11 +133,12 @@ Unit test tidak membutuhkan database:
 npm test
 ```
 
-Integration test memakai PostgreSQL sungguhan yang sudah dimigrasikan:
+Integration test memakai `TEST_DATABASE_URL`, bukan database pengembangan. Nama database wajib memuat kata `test`, host harus lokal, dan operasi destruktif hanya jalan saat `APP_ENV=test`.
 
 ```bash
-docker compose up -d
-npm run db:migrate
+docker compose up -d --wait
+docker compose exec db createdb -U platform platform_event_test
+DATABASE_URL="$TEST_DATABASE_URL" DIRECT_DATABASE_URL="$TEST_DATABASE_URL" npm run db:migrate
 npm run test:integration
 ```
 
