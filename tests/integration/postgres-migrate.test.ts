@@ -84,17 +84,21 @@ describe("PostgreSQL sungguhan setelah migration CI", () => {
       values ('2027-01-04T00:30:00+07:00')
     `;
 
-    await sql`set time zone 'UTC'`;
-    const utc = await sql<{ happened_at: string }[]>`
-      select happened_at::text as happened_at from qa_time_probe
-    `;
-    await sql`set time zone 'Asia/Jakarta'`;
-    const jakarta = await sql<{ happened_at: string }[]>`
-      select happened_at::text as happened_at from qa_time_probe
-    `;
+    try {
+      await sql`set time zone 'UTC'`;
+      const utc = await sql<{ happened_at: string }[]>`
+        select happened_at::text as happened_at from qa_time_probe
+      `;
+      await sql`set time zone 'Asia/Jakarta'`;
+      const jakarta = await sql<{ happened_at: string }[]>`
+        select happened_at::text as happened_at from qa_time_probe
+      `;
 
-    expect(utc[0]?.happened_at).toContain("2027-01-03 17:30:00");
-    expect(jakarta[0]?.happened_at).toContain("2027-01-04 00:30:00");
+      expect(utc[0]?.happened_at).toContain("2027-01-03 17:30:00");
+      expect(jakarta[0]?.happened_at).toContain("2027-01-04 00:30:00");
+    } finally {
+      await sql`reset time zone`;
+    }
   });
 
   it("TC-002-09 menyimpan rupiah bulat dan menolak nilai negatif pada tabel sementara", async () => {
@@ -201,12 +205,17 @@ describe("migration dari database kosong", () => {
       );
       expect(journal).toHaveLength(files.length);
 
-      await sql`create temporary table qa_marker (id int)`;
+      await sql`create table qa_marker (id int)`;
       const second = runMigrate({
         DATABASE_URL: freshUrl,
         DIRECT_DATABASE_URL: freshUrl,
       });
       expect(second.status).toBe(0);
+
+      const marker = await sql<{ marker: string | null }[]>`
+        select to_regclass('public.qa_marker')::text as marker
+      `;
+      expect(marker[0]?.marker).toBe("qa_marker");
 
       const journalAgain = await sql<{ hash: string }[]>`
         select hash from drizzle.__drizzle_migrations

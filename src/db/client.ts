@@ -13,7 +13,7 @@ export function createPostgresClient(connectionString: string): SqlClient {
     max: 10,
     // Pooler transaksi Supabase tidak mendukung prepared statements.
     prepare: false,
-    ssl: needsSsl(connectionString) ? "require" : undefined,
+    ssl: needsSsl(connectionString) ? { rejectUnauthorized: true } : undefined,
     onnotice: () => undefined,
     connect_timeout: 5,
   });
@@ -32,8 +32,14 @@ export function getDb() {
 }
 
 export async function closeDb(): Promise<void> {
-  if (globalForDb.postgresClient) {
-    await globalForDb.postgresClient.end({ timeout: 5 });
+  if (!globalForDb.postgresClient) {
+    return;
+  }
+
+  const client = globalForDb.postgresClient;
+  try {
+    await client.end({ timeout: 5 });
+  } finally {
     globalForDb.postgresClient = undefined;
   }
 }

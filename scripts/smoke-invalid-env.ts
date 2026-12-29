@@ -1,8 +1,44 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, renameSync } from "node:fs";
 
 const CANARY = "CANARY_TOKEN_7F3A";
 const ENV_FILES = [".env.local", ".env"];
+const REQUIRED_NAMES = [
+  "TOKEN_ENCRYPTION_KEY",
+  "CREDENTIALS_ENCRYPTION_KEY",
+  "JOB_RUNNER_SECRET",
+];
+
+const moved: Array<[string, string]> = [];
+let child: ChildProcess | undefined;
+
+function restoreEnvFiles(): void {
+  for (const [backup, fileName] of moved) {
+    if (existsSync(backup)) {
+      renameSync(backup, fileName);
+    }
+  }
+}
+
+function stopChild(): void {
+  if (!child?.pid) {
+    return;
+  }
+  try {
+    process.kill(-child.pid, "SIGTERM");
+  } catch {
+    // Proses sudah berhenti.
+  }
+}
+
+function cleanupAndExit(code: number): never {
+  stopChild();
+  restoreEnvFiles();
+  process.exit(code);
+}
+
+process.on("SIGINT", () => cleanupAndExit(1));
+process.on("SIGTERM", () => cleanupAndExit(1));
 
 async function main(): Promise<void> {
   if (!existsSync(".next")) {
@@ -11,17 +47,16 @@ async function main(): Promise<void> {
     return;
   }
 
-  const moved: Array<[string, string]> = [];
-  for (const fileName of ENV_FILES) {
-    if (existsSync(fileName)) {
-      const backup = `${fileName}.smoke-bak`;
-      renameSync(fileName, backup);
-      moved.push([backup, fileName]);
-    }
-  }
-
   try {
-    const child = spawn("npx", ["next", "start", "--port", "34571"], {
+    for (const fileName of ENV_FILES) {
+      if (existsSync(fileName)) {
+        const backup = `${fileName}.smoke-bak`;
+        renameSync(fileName, backup);
+        moved.push([backup, fileName]);
+      }
+    }
+
+    child = spawn("npx", ["next", "start", "--port", "34571"], {
       env: {
         ...process.env,
         APP_ENV: "test",
@@ -38,19 +73,19 @@ async function main(): Promise<void> {
     });
 
     let output = "";
-    child.stdout.on("data", (chunk: Buffer) => {
+    child.stdout?.on("data", (chunk: Buffer) => {
       output += chunk.toString();
     });
-    child.stderr.on("data", (chunk: Buffer) => {
+    child.stderr?.on("data", (chunk: Buffer) => {
       output += chunk.toString();
     });
 
     await Promise.race([
-      new Promise<number | null>((resolve) => {
-        child.on("exit", (code) => resolve(code));
+      new Promise<void>((resolve) => {
+        child?.on("close", () => resolve());
       }),
-      new Promise<"timeout">((resolve) => {
-        setTimeout(() => resolve("timeout"), 15000);
+      new Promise<void>((resolve) => {
+        setTimeout(() => resolve(), 15000);
       }),
     ]);
 
@@ -62,13 +97,7 @@ async function main(): Promise<void> {
       served = false;
     }
 
-    if (child.pid) {
-      try {
-        process.kill(-child.pid, "SIGTERM");
-      } catch {
-        // Proses sudah berhenti.
-      }
-    }
+    stopChild();
 
     if (output.includes(CANARY)) {
       console.error("Canary muncul pada output startup.");
@@ -76,7 +105,10 @@ async function main(): Promise<void> {
       return;
     }
 
-    if (!output.includes("TOKEN_ENCRYPTION_KEY")) {
+    const missingNames = REQUIRED_NAMES.filter(
+      (name) => !output.includes(name),
+    );
+    if (missingNames.length > 0) {
       console.error("Startup tidak menyebut nama variabel yang bermasalah.");
       console.error(output);
       process.exitCode = 1;
@@ -91,11 +123,7 @@ async function main(): Promise<void> {
 
     console.log("Smoke env startup menolak environment tidak valid.");
   } finally {
-    for (const [backup, fileName] of moved) {
-      if (existsSync(backup)) {
-        renameSync(backup, fileName);
-      }
-    }
+    restoreEnvFiles();
   }
 
   process.exit(process.exitCode ?? 0);

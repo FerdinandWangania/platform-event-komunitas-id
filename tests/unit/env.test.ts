@@ -136,6 +136,17 @@ describe("validasi environment", () => {
     expect(process.env.APP_ENV).toBe("from-env-local");
   });
 
+  it("membaca baris env yang diawali export", () => {
+    const dir = mkdtempSync(join(tmpdir(), "env-export-"));
+    writeFileSync(
+      join(dir, ".env"),
+      "export DATABASE_URL=postgresql://localhost/db\n",
+    );
+    delete process.env.DATABASE_URL;
+    loadEnvFiles(dir);
+    expect(process.env.DATABASE_URL).toBe("postgresql://localhost/db");
+  });
+
   it("menyusun pesan hanya dari nama variabel", () => {
     expect(formatEnvError(["SESSION_SECRET", "DATABASE_URL"])).toBe(
       "Environment tidak valid. Periksa variabel: DATABASE_URL, SESSION_SECRET.",

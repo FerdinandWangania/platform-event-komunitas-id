@@ -45,7 +45,7 @@ Jangan mengubah tabel langsung lewat aplikasi database. Tambah atau ubah schema 
    cp .env.example .env
    ```
 
-   File `.env.local` dipakai aplikasi. File `.env` dibaca Docker Compose. Keduanya hanya untuk komputer Anda. Jangan di-commit.
+   File `.env.local` dipakai aplikasi. File `.env` dibaca Docker Compose. `POSTGRES_PASSWORD` wajib diisi di `.env`. Keduanya hanya untuk komputer Anda. Jangan di-commit.
 
    Ganti password database dan isi secret dengan nilai acak. Placeholder seperti `ganti-dengan-string-acak-minimal-32-karakter` ditolak saat aplikasi mulai. Contoh membuat secret:
 

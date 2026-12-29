@@ -24,14 +24,20 @@ async function main(): Promise<void> {
   try {
     await migrate(db, { migrationsFolder: "./drizzle" });
     console.log("Migration selesai.");
-  } catch {
-    console.error(
-      "Migration gagal. Periksa DATABASE_URL atau DIRECT_DATABASE_URL, lalu coba lagi.",
-    );
+  } catch (error) {
+    console.error("Migration gagal:", sanitizeMigrationError(error));
     process.exitCode = 1;
   } finally {
     await client.end({ timeout: 5 });
   }
+}
+
+function sanitizeMigrationError(error: unknown): string {
+  const raw =
+    error instanceof Error ? error.message : "kesalahan tidak dikenal";
+  return raw
+    .replace(/postgres(?:ql)?:\/\/[^\s]+/gi, "[url disembunyikan]")
+    .replace(/(password|pwd)=([^\s]+)/gi, "$1=[disembunyikan]");
 }
 
 void main();

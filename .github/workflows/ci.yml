@@ -105,7 +105,14 @@ jobs:
 
       - name: Canary tidak masuk bundle browser
         run: |
+          test -d .next/static
           if grep -R "CANARY_TOKEN_7F3A" .next/static >/dev/null 2>&1; then
             echo "Canary ditemukan di bundle browser."
             exit 1
+          else
+            status=$?
+            if [ "$status" -ne 1 ]; then
+              echo "Bundle browser tidak dapat diperiksa."
+              exit 1
+            fi
           fi

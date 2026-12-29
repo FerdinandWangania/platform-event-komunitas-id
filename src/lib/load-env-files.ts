@@ -15,7 +15,7 @@ export function loadEnvFiles(cwd = process.cwd()): void {
 
     const contents = readFileSync(filePath, "utf8");
     for (const rawLine of contents.split(/\r?\n/)) {
-      const line = rawLine.trim();
+      const line = rawLine.trim().replace(/^export\s+/, "");
       if (line.length === 0 || line.startsWith("#")) {
         continue;
       }
