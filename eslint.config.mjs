@@ -17,15 +17,36 @@ const modules = [
   "demo",
 ];
 
-function repositoryImportPatterns(moduleNames) {
-  return moduleNames.flatMap((moduleName) => [
-    `@/modules/${moduleName}/repository`,
-    `@/modules/${moduleName}/repository.ts`,
-    `**/modules/${moduleName}/repository`,
-    `**/modules/${moduleName}/repository.ts`,
-    `../${moduleName}/repository`,
-    `../${moduleName}/repository.ts`,
-  ]);
+function repositoryImportRegex(moduleNames) {
+  return `(^|/)(${moduleNames.join("|")})/repository(\\.ts)?$`;
+}
+
+function escapeSelectorRegex(regex) {
+  return regex.replaceAll("/", "\\/");
+}
+
+function restrictedRepositoryRules(moduleNames, message) {
+  const regex = repositoryImportRegex(moduleNames);
+  return {
+    "no-restricted-imports": [
+      "error",
+      {
+        patterns: [
+          {
+            regex,
+            message,
+          },
+        ],
+      },
+    ],
+    "no-restricted-syntax": [
+      "error",
+      {
+        selector: `ImportExpression[source.value=/${escapeSelectorRegex(regex)}/]`,
+        message,
+      },
+    ],
+  };
 }
 
 const restrictAllRepositories = {
@@ -38,40 +59,18 @@ const restrictAllRepositories = {
     "src/components/**/*.{ts,tsx}",
     "tests/**/*.{ts,tsx}",
   ],
-  rules: {
-    "no-restricted-imports": [
-      "error",
-      {
-        patterns: [
-          {
-            group: repositoryImportPatterns(modules),
-            message:
-              "Jangan impor repository modul. Dari luar modul, pakai service.ts.",
-          },
-        ],
-      },
-    ],
-  },
+  rules: restrictedRepositoryRules(
+    modules,
+    "Jangan impor repository modul. Dari luar modul, pakai service.ts.",
+  ),
 };
 
 const moduleBoundaryConfigs = modules.map((moduleName) => ({
   files: [`src/modules/${moduleName}/**/*.{ts,tsx}`],
-  rules: {
-    "no-restricted-imports": [
-      "error",
-      {
-        patterns: [
-          {
-            group: repositoryImportPatterns(
-              modules.filter((name) => name !== moduleName),
-            ),
-            message:
-              "Modul lain hanya boleh diimpor lewat service.ts, bukan repository.ts.",
-          },
-        ],
-      },
-    ],
-  },
+  rules: restrictedRepositoryRules(
+    modules.filter((name) => name !== moduleName),
+    "Modul lain hanya boleh diimpor lewat service.ts, bukan repository.ts.",
+  ),
 }));
 
 const eslintConfig = defineConfig([

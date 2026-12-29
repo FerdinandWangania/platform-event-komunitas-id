@@ -5,7 +5,7 @@
 - **Tanggal:** 2026-12-30
 - **Pemilik keputusan:** Dinand Wangania (mahasiswa Informatika, developer solo)
 - **Ruang lingkup:** MVP demo open source platform event untuk komunitas Indonesia sebagai portofolio GitHub, dengan pembayaran sandbox, tanpa uang sungguhan, dan tanpa biaya operasional
-- **Menggantikan:** [ADR-001 v0.1](ADR-001-platform-event-komunitas-indonesia.md) (2026-12-29), yang disimpan tanpa perubahan sebagai riwayat
+- **Menggantikan:** ADR-001 v0.1 (2026-12-29), yang disimpan tanpa perubahan sebagai riwayat
 - **Dokumen terkait:**
   - [PRD-001 v0.2](PRD-001-mvp-platform-event-komunitas-indonesia-v0.2.md) — sumber kebenaran kebutuhan
   - [ARD-001](ARD-001-platform-event-komunitas-indonesia.md) — rincian desain arsitektur
@@ -17,7 +17,7 @@
 | Versi | Tanggal | Perubahan |
 | --- | --- | --- |
 | 0.1 | 2026-12-29 | ADR awal untuk private beta dengan pembayaran production. |
-| 0.2 | 2026-12-30 | Penyesuaian ke demo portofolio open source; penyelesaian 13 konflik pada ARD-001 bagian 19.2; penetapan stack dan persetujuan seluruh usulan ARD-001. |
+| 0.2 | 2026-12-30 | Penyesuaian ke demo portofolio open source; penyelesaian 13 konflik pada ARD-001 bagian 19.2; penetapan stack dan persetujuan seluruh usulan ARD-001. Referensi historis ke ADR-001 v0.1 dijadikan teks biasa karena file v0.1 tidak ada di repository. |
 
 Pada 2026-12-29, proyek berubah arah dari private beta production menjadi demo portofolio open source karena biaya production tidak terjangkau bagi owner. Biaya pilot diperkirakan sekitar Rp4–9 juta. Selain itu, split payment melalui Xendit xenPlatform akan dikenai biaya **USD 10.000 sekali bayar ditambah USD 7.500 per bulan mulai 1 Februari 2027**. Proyek kini dibangun sebagai demo yang lengkap secara teknis, berjalan dengan biaya Rp0, dan dapat dijalankan sendiri oleh orang lain dari GitHub.
 

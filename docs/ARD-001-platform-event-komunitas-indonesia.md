@@ -7,14 +7,14 @@
 - **Ruang lingkup:** Arsitektur MVP demo open source untuk portofolio GitHub, dengan pembayaran sandbox, tanpa uang sungguhan, dan tanpa biaya operasional
 - **Dokumen terkait:**
   - [PRD-001 v0.2: MVP Platform Event untuk Komunitas Indonesia](PRD-001-mvp-platform-event-komunitas-indonesia-v0.2.md) — sumber kebenaran kebutuhan
-  - [ADR-001: Arsitektur Awal Platform Event](ADR-001-platform-event-komunitas-indonesia.md) — keputusan arsitektur awal (ditulis saat rencana masih private beta dengan pembayaran production)
+  - [ADR-001: Arsitektur Awal Platform Event](ADR-001-platform-event-komunitas-indonesia-v0.2.md) — keputusan arsitektur awal (ditulis saat rencana masih private beta dengan pembayaran production)
 
 ## Riwayat perubahan
 
 | Versi | Tanggal | Perubahan |
 | --- | --- | --- |
 | 0.1 | 2026-12-30 | Draft awal ARD berdasarkan PRD v0.2 dan ADR-001. |
-| 0.2 | 2026-12-30 | Perintah package manager diselaraskan ke npm; referensi ADR di bagian 21 menunjuk ke ADR-001 v0.2; Node.js 22 LTS ditetapkan sebagai baseline; Tailwind CSS ditegaskan sebagai pilihan styling UI. |
+| 0.2 | 2026-12-30 | Perintah package manager diselaraskan ke npm; referensi ADR di bagian 21 dan header Dokumen terkait menunjuk ke ADR-001 v0.2; Node.js 22 LTS ditetapkan sebagai baseline; Tailwind CSS ditegaskan sebagai pilihan styling UI. |
 
 > **Catatan pembacaan:** keputusan yang belum ditetapkan oleh PRD v0.2 atau ADR-001 ditandai **[Keputusan ARD]** beserta alasan singkat dan alternatifnya. Keputusan seperti ini perlu dikonfirmasi owner dan sebaiknya dicatat sebagai ADR lanjutan (lihat bagian 20).
 

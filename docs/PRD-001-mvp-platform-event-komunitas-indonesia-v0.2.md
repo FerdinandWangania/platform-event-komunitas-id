@@ -5,14 +5,14 @@
 - **Tanggal:** 2026-12-30
 - **Nama produk:** Platform Event Komunitas — nama kerja
 - **Ruang lingkup:** MVP demo open source untuk portofolio di GitHub dengan pembayaran sandbox, tanpa uang sungguhan dan tanpa biaya operasional
-- **Dokumen terkait:** [ADR-001: Arsitektur Awal Platform Event](ADR-001-platform-event-komunitas-indonesia.md)
+- **Dokumen terkait:** [ADR-001: Arsitektur Awal Platform Event](ADR-001-platform-event-komunitas-indonesia-v0.2.md)
 
 ## Riwayat perubahan
 
 | Versi | Tanggal | Perubahan |
 | --- | --- | --- |
 | 0.1 | 2026-12-29 | Draft awal untuk private beta dengan pembayaran production. |
-| 0.2 | 2026-12-30 | Perubahan arah menjadi proyek portofolio open source dengan pembayaran sandbox; penetapan aturan reservasi kuota, biaya platform, refund, dan login; pembagian prioritas P0/P1; serta penutupan celah lain dari hasil review. |
+| 0.2 | 2026-12-30 | Perubahan arah menjadi proyek portofolio open source dengan pembayaran sandbox; penetapan aturan reservasi kuota, biaya platform, refund, dan login; pembagian prioritas P0/P1; serta penutupan celah lain dari hasil review. Tautan dokumen terkait menunjuk ke ADR-001 v0.2. |
 
 Alasan utama perubahan pada v0.2:
 
