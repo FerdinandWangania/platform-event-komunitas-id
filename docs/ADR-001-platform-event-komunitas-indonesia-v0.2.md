@@ -18,6 +18,8 @@
 | --- | --- | --- |
 | 0.1 | 2026-12-29 | ADR awal untuk private beta dengan pembayaran production. |
 | 0.2 | 2026-12-30 | Penyesuaian ke demo portofolio open source; penyelesaian 13 konflik pada ARD-001 bagian 19.2; penetapan stack dan persetujuan seluruh usulan ARD-001. Referensi historis ke ADR-001 v0.1 dijadikan teks biasa karena file v0.1 tidak ada di repository. |
+| 0.2 | 2026-12-30 | Penambahan keputusan implementasi Sprint 0 dari US-003 (PR #70) pada bagian 3.13 dan pertanyaan terbuka tentang retensi audit log pada bagian 8; tanpa menaikkan versi. |
+| 0.2 | 2026-12-30 | Penambahan keputusan implementasi US-006 (PR #72) pada bagian 3.13: role database, mode demo, PAYMENT_MODE, health check, migration manual, CSP sementara, dan variabel koneksi database; tanpa menaikkan versi. |
 
 Pada 2026-12-29, proyek berubah arah dari private beta production menjadi demo portofolio open source karena biaya production tidak terjangkau bagi owner. Biaya pilot diperkirakan sekitar Rp4–9 juta. Selain itu, split payment melalui Xendit xenPlatform akan dikenai biaya **USD 10.000 sekali bayar ditambah USD 7.500 per bulan mulai 1 Februari 2027**. Proyek kini dibangun sebagai demo yang lengkap secara teknis, berjalan dengan biaya Rp0, dan dapat dijalankan sendiri oleh orang lain dari GitHub.
 
@@ -327,6 +329,25 @@ Keamanan lainnya:
 - Halaman operasional hanya untuk pemilik proyek (`users.is_platform_owner`).
 - Pemulihan data demo dilakukan melalui migration dan seed; pemilik proyek juga dapat membuat backup manual. Sediakan runbook singkat, termasuk untuk mengaktifkan kembali Supabase yang dijeda.
 
+### 3.13 Keputusan implementasi Sprint 0
+
+Keputusan implementasi berikut diterima pada **2026-12-30**, berdasarkan US-003 ([PR #70](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/70)):
+
+1. **Kolom audit log:** `actor_id` dan `community_id` pada `audit_logs` boleh bernilai `null` untuk aksi sistem. Kedua kolom belum memiliki foreign key sampai tabel users dan communities tersedia; foreign key ditambahkan pada story yang membuat tabel tersebut.
+2. **Rate limiting:** gunakan algoritma **fixed window**. Batas pada ADR bagian 3.6 menggantikan usulan batas pada ARD bagian 14.5.
+3. **Pemeriksaan Origin:** request yang mengubah data dan diautentikasi dengan cookie ditolak jika header `Origin` tidak ada atau bernilai `null`. Satu-satunya Origin yang diizinkan adalah `APP_BASE_URL`.
+
+Keputusan implementasi tambahan berikut diterima pada **2026-12-30**, berdasarkan US-006 ([PR #72](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/72)):
+
+4. **Role database:** role aplikasi belum dipisah dari role pemilik database. Policy RLS wajib ditambahkan di PR yang memisahkan role tersebut.
+5. **Banner demo:** banner demo hanya muncul jika `APP_ENV=demo`.
+6. **Syarat mode demo:** `APP_BASE_URL` wajib HTTPS, `TRUSTED_PROXY=true`, dan `TRUSTED_PROXY_HOPS=1`.
+7. **Mode pembayaran:** `PAYMENT_MODE` yang kosong di demo dianggap `sandbox`; nilai `production`/`live` ditolak.
+8. **Health check:** memakai klien database terpisah dengan timeout 2,5 detik.
+9. **Migration remote:** migration ke Supabase dijalankan manual oleh owner; CI dan Vercel tidak boleh menjalankan migration ke database remote.
+10. **Content Security Policy (sementara):** CSP masih mengizinkan `unsafe-inline` dan `unsafe-eval` karena App Router belum memakai nonce. Ini utang keamanan yang harus ditutup sebelum rilis demo (review Security, Sprint 14).
+11. **Koneksi database:** `DIRECT_DATABASE_URL` dipakai untuk migration, sedangkan `DATABASE_URL` memakai pooler Supabase port 6543 dengan `prepare: false`.
+
 ## 4. Invariant Sistem
 
 Invariant berikut harus dilindungi oleh constraint database dan integration test:
@@ -412,6 +433,7 @@ Keputusan arsitektur ini telah **Accepted**. Validasi berikut wajib diselesaikan
 | Reset data demo | Reset manual oleh pemilik proyek atau reset terjadwal, termasuk frekuensinya. | Sebelum M5 |
 | Retensi data demo | Lama penyimpanan data yang dibuat pengunjung dan cara menghapusnya. | Sebelum M5 |
 | Nama produk | Pertahankan nama kerja Platform Event Komunitas atau pilih nama untuk repository. | Sebelum M5 |
+| Retensi audit log dan penghapusan data pribadi | Belum ditentukan berapa lama audit log (append-only) disimpan dan bagaimana menangani penghapusan data pribadi di kemudian hari. | Sebelum story penghapusan data: US-056, Sprint 14 |
 
 ## 9. ADR Lanjutan
 
