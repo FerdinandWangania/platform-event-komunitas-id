@@ -389,6 +389,26 @@ describe("logger terstruktur", () => {
     expect(redactText(`cookie=theme=a; remember_me=${remember}`)).not.toContain(
       remember,
     );
+
+    const quotedSecret = secret();
+    const cookieSecret = secret();
+    expect(redactText(`Authorization: "denied" ${quotedSecret}`)).not.toContain(
+      quotedSecret,
+    );
+    expect(redactText(`Authorization: "denied"`)).toContain('"denied"');
+    expect(redactText(`cookie="a"; remember=${cookieSecret}`)).not.toContain(
+      cookieSecret,
+    );
+
+    expect(redactText("error_code=SECRET_TOKEN_ABC")).not.toContain(
+      "SECRET_TOKEN_ABC",
+    );
+    expect(redactText(`error_code=${"A".repeat(65)}`)).not.toContain(
+      "A".repeat(65),
+    );
+    expect(redactText("error_code=ECONNREFUSED")).toContain(
+      "error_code=ECONNREFUSED",
+    );
   });
 
   it("telepon Indonesia diredaksi tanpa merusak UUID atau angka panjang", () => {

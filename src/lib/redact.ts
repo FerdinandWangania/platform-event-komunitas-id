@@ -111,7 +111,8 @@ const SAFE_AUTHORIZATION_VALUES = new Set(["denied", "failed"]);
 
 const SAFE_STATUS_CODE = /^\d{3}$/;
 const SAFE_COUNTRY_CODE = /^[A-Za-z]{2}$/;
-const SAFE_FREE_ERROR_CODE = /^[A-Z][A-Z0-9_]*$/;
+const SAFE_FREE_ERROR_CODE = /^[A-Z][A-Z0-9_]{1,63}$/;
+const SECRET_VALUE_PARTS = new Set(["token", "secret", "password", "key"]);
 
 const SAFE_CODE = /^[A-Za-z0-9_.-]{1,32}$/;
 const SAFE_ERROR_CODE = /^[A-Z][A-Z0-9_]{1,63}$/;
@@ -520,12 +521,27 @@ function isSafeDiagnosticAssignment(key: string, rawValue: string): boolean {
     return SAFE_COUNTRY_CODE.test(value);
   }
   if (normalized === "errorcode") {
-    return SAFE_FREE_ERROR_CODE.test(value);
+    if (!SAFE_FREE_ERROR_CODE.test(value)) {
+      return false;
+    }
+    return !fieldParts(value).some((part) => SECRET_VALUE_PARTS.has(part));
   }
   return false;
 }
 
 function readSecretValueEnd(text: string, start: number, key: string): number {
+  const parts = fieldParts(key);
+  if (parts.includes("authorization") || parts.includes("cookie")) {
+    const lineEnd = endOfLine(text, start);
+    if (
+      parts.includes("authorization") &&
+      isSafeAuthorizationLine(text.slice(start, lineEnd))
+    ) {
+      return start;
+    }
+    return lineEnd;
+  }
+
   const quote = text[start];
   if (quote === '"' || quote === "'") {
     for (let index = start + 1; index < text.length; index += 1) {
@@ -557,19 +573,20 @@ function readSecretValueEnd(text: string, start: number, key: string): number {
     cursor += 1;
   }
 
-  const parts = fieldParts(key);
-  if (parts.includes("authorization") || parts.includes("cookie")) {
-    const lineEnd = endOfLine(text, start);
-    const lineValue = text.slice(start, lineEnd).trim().toLowerCase();
-    if (
-      parts.includes("authorization") &&
-      SAFE_AUTHORIZATION_VALUES.has(lineValue)
-    ) {
-      return start;
-    }
-    return lineEnd;
-  }
   return cursor;
+}
+
+function isSafeAuthorizationLine(raw: string): boolean {
+  const value = raw.trim();
+  const unquoted =
+    (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
+    (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
+      ? value.slice(1, -1)
+      : value;
+  if (unquoted.includes('"') || unquoted.includes("'")) {
+    return false;
+  }
+  return SAFE_AUTHORIZATION_VALUES.has(unquoted.trim().toLowerCase());
 }
 
 function endOfLine(text: string, start: number): number {
