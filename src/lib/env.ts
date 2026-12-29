@@ -4,6 +4,11 @@ import { z } from "zod";
 
 const APP_ENVS = ["local", "test", "demo", "selfhost"] as const;
 
+const PAYMENT_MODES = ["sandbox", "production", "live"] as const;
+
+const PUBLIC_SECRET_KEY_PATTERN =
+  /^NEXT_PUBLIC_.*(SECRET|PASSWORD|TOKEN|KEY|DATABASE|PRIVATE|CREDENTIAL)/i;
+
 /** Mode libpq yang diterima, peka huruf besar-kecil. */
 const SSL_MODES = [
   "disable",
@@ -64,6 +69,7 @@ export const envSchema = z
       .default("false")
       .transform((value) => value === "true"),
     TRUSTED_PROXY_HOPS: z.coerce.number().int().min(1).max(5).default(1),
+    PAYMENT_MODE: z.enum(PAYMENT_MODES).optional(),
   })
   .superRefine((value, ctx) => {
     // Placeholder .env.example ditolak di semua lingkungan, termasuk local,
@@ -125,6 +131,40 @@ export const envSchema = z
         });
       }
     }
+
+    if (value.APP_ENV === "demo") {
+      if (!isHttpsUrl(value.APP_BASE_URL)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["APP_BASE_URL"],
+          message: "demo publik wajib HTTPS",
+        });
+      }
+      if (!value.TRUSTED_PROXY) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["TRUSTED_PROXY"],
+          message: "demo di Vercel wajib mempercayai proxy",
+        });
+      }
+      if (value.TRUSTED_PROXY_HOPS !== 1) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["TRUSTED_PROXY_HOPS"],
+          message: "Vercel memakai satu hop proxy",
+        });
+      }
+      if (
+        value.PAYMENT_MODE === "production" ||
+        value.PAYMENT_MODE === "live"
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["PAYMENT_MODE"],
+          message: "demo publik hanya menerima sandbox",
+        });
+      }
+    }
   });
 
 export type AppEnv = z.infer<typeof envSchema>;
@@ -153,6 +193,11 @@ export function parseEnv(
 ): AppEnv {
   if (emptyToUndefined(source.PGSSLMODE)) {
     throw new EnvValidationError(["PGSSLMODE"]);
+  }
+
+  const publicSecretNames = collectPublicSecretNames(source);
+  if (publicSecretNames.length > 0) {
+    throw new EnvValidationError(publicSecretNames);
   }
 
   const result = envSchema.safeParse(normalizeEnvSource(source));
@@ -325,7 +370,26 @@ function normalizeEnvSource(
     LOG_LEVEL: emptyToUndefined(source.LOG_LEVEL),
     TRUSTED_PROXY: emptyToUndefined(source.TRUSTED_PROXY),
     TRUSTED_PROXY_HOPS: emptyToUndefined(source.TRUSTED_PROXY_HOPS),
+    PAYMENT_MODE: emptyToUndefined(source.PAYMENT_MODE),
   };
+}
+
+function collectPublicSecretNames(
+  source: Record<string, string | undefined>,
+): string[] {
+  return Object.keys(source).filter(
+    (key) =>
+      PUBLIC_SECRET_KEY_PATTERN.test(key) &&
+      emptyToUndefined(source[key]) !== undefined,
+  );
+}
+
+function isHttpsUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 function collectVariableNames(error: z.ZodError): string[] {

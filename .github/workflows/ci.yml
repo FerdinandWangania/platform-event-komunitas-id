@@ -89,6 +89,9 @@ jobs:
           git status --porcelain
           test -z "$(git status --porcelain)"
 
+      - name: Cegah commit file env dan .vercel
+        run: npx tsx scripts/check-repo-hygiene.ts
+
       - name: Secret scan
         run: |
           GITLEAKS_VERSION=8.30.1

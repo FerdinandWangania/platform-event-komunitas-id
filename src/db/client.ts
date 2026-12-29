@@ -29,14 +29,14 @@ const globalForDb = globalThis as typeof globalThis & {
 
 export function createPostgresClient(
   connectionString: string,
-  overrides: { max?: number; caCert?: string } = {},
+  overrides: { max?: number; caCert?: string; connectTimeout?: number } = {},
 ): SqlClient {
   const options: SqlOptions = {
     max: overrides.max ?? readPoolMax(),
     // Pooler transaksi Supabase tidak mendukung prepared statements.
     prepare: false,
     onnotice: () => undefined,
-    connect_timeout: 5,
+    connect_timeout: overrides.connectTimeout ?? 5,
   };
 
   const ssl = sslOptions(

@@ -28,6 +28,7 @@ describe("keamanan repository dan database test", () => {
 
     execFileSync("git", ["check-ignore", "-q", ".env"]);
     execFileSync("git", ["check-ignore", "-q", ".env.local"]);
+    execFileSync("git", ["check-ignore", "-q", ".vercel"]);
 
     const example = readFileSync(".env.example", "utf8");
     expect(example).toContain("DATABASE_URL=");
