@@ -112,6 +112,10 @@ const SAFE_AUTHORIZATION_VALUES = new Set(["denied", "failed"]);
 const SAFE_STATUS_CODE = /^\d{3}$/;
 const SAFE_COUNTRY_CODE = /^[A-Za-z]{2}$/;
 const SAFE_FREE_ERROR_CODE = /^[A-Z][A-Z0-9_]{1,63}$/;
+const SAFE_SQLSTATE = /^[0-9A-Z]{5}$/;
+const AWS_ACCESS_KEY_ID = /^(?:AKIA|ASIA)[A-Z0-9]{16}$/;
+const AWS_ACCESS_KEY_IN_TEXT =
+  /(?<![A-Z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Z0-9])/g;
 const SECRET_VALUE_PARTS = new Set(["token", "secret", "password", "key"]);
 
 const SAFE_CODE = /^[A-Za-z0-9_.-]{1,32}$/;
@@ -176,7 +180,7 @@ export function isSafeDiagnosticValue(name: string, value: unknown): boolean {
   if (normalized === "errorcode") {
     return (
       (typeof value === "number" && Number.isFinite(value)) ||
-      (typeof value === "string" && SAFE_ERROR_CODE.test(value))
+      (typeof value === "string" && isSafeErrorCodeValue(value))
     );
   }
   if (normalized === "tickettype" || normalized === "tickettypeid") {
@@ -199,6 +203,7 @@ function redactSensitiveText(text: string): string {
   output = redactEmails(output);
   output = redactPhones(output);
   output = redactJwts(output);
+  output = output.replace(AWS_ACCESS_KEY_IN_TEXT, REDACTED);
   output = output.replace(AUTH_SCHEME_IN_TEXT, `$1${REDACTED}`);
   output = output.replace(
     HEADER_SECRET_LINE,
@@ -511,6 +516,19 @@ function isFreeTextSecretKey(key: string): boolean {
   );
 }
 
+function isSafeErrorCodeValue(value: string): boolean {
+  if (AWS_ACCESS_KEY_ID.test(value)) {
+    return false;
+  }
+  if (SAFE_SQLSTATE.test(value)) {
+    return true;
+  }
+  if (!SAFE_FREE_ERROR_CODE.test(value) && !SAFE_ERROR_CODE.test(value)) {
+    return false;
+  }
+  return !fieldParts(value).some((part) => SECRET_VALUE_PARTS.has(part));
+}
+
 function isSafeDiagnosticAssignment(key: string, rawValue: string): boolean {
   const normalized = normalizeFieldName(key);
   const value = rawValue.trim();
@@ -521,10 +539,7 @@ function isSafeDiagnosticAssignment(key: string, rawValue: string): boolean {
     return SAFE_COUNTRY_CODE.test(value);
   }
   if (normalized === "errorcode") {
-    if (!SAFE_FREE_ERROR_CODE.test(value)) {
-      return false;
-    }
-    return !fieldParts(value).some((part) => SECRET_VALUE_PARTS.has(part));
+    return isSafeErrorCodeValue(value);
   }
   return false;
 }

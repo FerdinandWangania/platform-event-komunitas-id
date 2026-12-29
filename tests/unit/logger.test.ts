@@ -409,6 +409,15 @@ describe("logger terstruktur", () => {
     expect(redactText("error_code=ECONNREFUSED")).toContain(
       "error_code=ECONNREFUSED",
     );
+
+    const aws = "AKIAIOSFODNN7EXAMPLE";
+    const asia = "ASIAIOSFODNN7EXAMPLE";
+    expect(redactText(`kunci ${aws} dan ${asia}`)).not.toContain(aws);
+    expect(redactText(`kunci ${aws} dan ${asia}`)).not.toContain(asia);
+    expect(redactText(`error_code=${aws}`)).not.toContain(aws);
+    expect(redactText("error_code=23505")).toContain("error_code=23505");
+    expect(redactText("error_code=42P01")).toContain("error_code=42P01");
+    expect(redactValue({ errorCode: "23505" })).toEqual({ errorCode: "23505" });
   });
 
   it("telepon Indonesia diredaksi tanpa merusak UUID atau angka panjang", () => {
