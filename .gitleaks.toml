@@ -1,0 +1,12 @@
+title = "Gitleaks config for Platform Event Komunitas Indonesia"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Abaikan artefak build lokal dan dependency yang tidak di-commit"
+paths = [
+  '''(^|/)\.next/''',
+  '''(^|/)node_modules/''',
+  '''(^|/)coverage/''',
+]
