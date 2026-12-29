@@ -5,7 +5,11 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["{tests,src}/**/*.test.{ts,tsx}"],
-    exclude: ["**/node_modules/**", "**/tests/e2e/**"],
+    exclude: [
+      "**/node_modules/**",
+      "**/tests/e2e/**",
+      "**/tests/integration/**",
+    ],
   },
   resolve: {
     alias: {

@@ -1,5 +1,14 @@
+import { getDb } from "@/db/client";
+
+type Database = ReturnType<typeof getDb>;
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
 /**
- * Helper transaksi database.
- * Implementasi ditambahkan bersama US-002.
+ * Jalankan beberapa query dalam satu transaksi PostgreSQL.
+ * Dipakai modul bisnis pada story berikutnya.
  */
-export {};
+export async function withTransaction<T>(
+  callback: (tx: Transaction) => Promise<T>,
+): Promise<T> {
+  return getDb().transaction(callback);
+}

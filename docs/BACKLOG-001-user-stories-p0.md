@@ -85,7 +85,7 @@ Sebagai developer proyek, saya ingin menjalankan PostgreSQL lewat docker-compose
 - **Sprint:** 0
 - **Acceptance criteria:**
   - **Dengan kondisi** Docker tersedia, **ketika** developer menjalankan docker-compose untuk `db` dan Mailpit, **maka** database dan mail catcher lokal dapat diakses.
-  - **Dengan kondisi** database kosong, **ketika** `npm run db:migrate` dijalankan, **maka** tabel awal sesuai konvensi ARD bagian 9.1 terbentuk; tabel berikutnya ditambahkan lewat migration pada story masing-masing.
+  - **Dengan kondisi** database kosong, **ketika** `npm run db:migrate` dijalankan, **maka** migration berhasil, mengaktifkan ekstensi pgcrypto, dan mencatat migration; tabel domain dibuat pada story masing-masing sesuai konvensi ARD bagian 9.1.
   - **Dengan kondisi** environment wajib tidak ada atau salah, **ketika** aplikasi mulai, **maka** validasi Zod menampilkan nama variabel yang bermasalah tanpa menampilkan nilai rahasia.
   - **Dengan kondisi** CI berjalan, **ketika** integration test pertama dieksekusi, **maka** test memakai PostgreSQL sungguhan yang sudah dimigrasikan.
 

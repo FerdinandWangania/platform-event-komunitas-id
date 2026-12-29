@@ -3,4 +3,5 @@ node_modules
 coverage
 package-lock.json
 docs
+drizzle/meta
 graphify-out

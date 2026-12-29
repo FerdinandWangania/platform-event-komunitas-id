@@ -1,6 +1,6 @@
 # Platform Event Komunitas Indonesia
 
-Proyek portofolio open source untuk membantu komunitas Indonesia mengelola event. Repository ini memakai Next.js App Router dan TypeScript. Saat ini baru fondasi US-001: halaman awal, struktur folder, lint, test, dan CI.
+Proyek portofolio open source untuk membantu komunitas Indonesia mengelola event. Repository ini memakai Next.js App Router, TypeScript, PostgreSQL, dan Drizzle. Saat ini fondasi yang sudah ada: halaman awal, struktur folder, lint, test, CI, database lokal, dan migration.
 
 Dokumen produk dan arsitektur ada di folder [`docs/`](docs/).
 
@@ -15,20 +15,49 @@ Dokumen produk dan arsitektur ada di folder [`docs/`](docs/).
   ```
 
 - **npm** (sudah ikut terpasang bersama Node.js). Versi yang dipakai proyek tercatat di field `packageManager` pada `package.json`. Cek dengan `npm -v`.
+- **Docker** dan **Docker Compose**, untuk PostgreSQL dan Mailpit di komputer sendiri.
 - Git
 
-Database, Docker, dan layanan berbayar **belum dibutuhkan** pada tahap ini.
+Layanan berbayar **belum dibutuhkan**. Deployment ke hosting gratis dikerjakan pada story berikutnya.
+
+## Apa itu migration, dan mengapa Drizzle?
+
+Database menyimpan data dalam tabel. Saat aplikasi berkembang, bentuk tabel ikut berubah: ada kolom baru, tabel baru, atau aturan baru.
+
+**Migration** adalah catatan perubahan itu dalam file. Setiap file dijalankan berurutan. Dengan begitu, database kosong di komputer Anda, di CI, atau nanti di server dapat dibentuk ulang dengan hasil yang sama.
+
+Kita memakai **Drizzle** karena:
+
+- Perubahan ditulis sebagai file SQL di folder `drizzle/`, jadi mudah dibaca.
+- Perintahnya dekat dengan SQL PostgreSQL, termasuk kunci baris dan index khusus yang akan dipakai fitur tiket dan pembayaran.
+- Setiap modul nanti memiliki tabelnya sendiri. Migration menjaga agar perubahan itu tercatat dan tidak dikerjakan manual di database.
+
+Jangan mengubah tabel langsung lewat aplikasi database. Tambah atau ubah schema TypeScript, buat migration baru, lalu jalankan `npm run db:migrate`.
 
 ## Cara menjalankan di komputer sendiri
 
 1. Clone repository, lalu masuk ke foldernya.
+
 2. Salin file contoh environment:
 
    ```bash
    cp .env.example .env.local
+   cp .env.example .env
    ```
 
-   File `.env.local` hanya untuk komputer Anda. Jangan di-commit. Jangan menaruh secret sungguhan di `.env.example`.
+   File `.env.local` dipakai aplikasi. File `.env` dibaca Docker Compose. `POSTGRES_PASSWORD` wajib diisi di `.env`. Keduanya hanya untuk komputer Anda. Jangan di-commit.
+
+   Ganti password database dan isi secret dengan nilai acak. Placeholder seperti `ganti-dengan-string-acak-minimal-32-karakter` ditolak saat aplikasi mulai. Contoh membuat secret:
+
+   ```bash
+   openssl rand -hex 32
+   ```
+
+   Jika Anda mengganti `POSTGRES_PASSWORD`, samakan juga password di `DATABASE_URL`, `DIRECT_DATABASE_URL`, dan `TEST_DATABASE_URL`.
+
+   `sslmode` di URL database peka huruf besar-kecil. Host lokal (`localhost`, `127.0.0.1`, atau `db`) boleh tanpa TLS. Host lain, termasuk Supabase dan nama dengan titik di akhir seperti `xxx.supabase.co.`, wajib `sslmode=verify-full` atau `sslmode=verify-ca`. Mode `prefer` dan `allow` ditolak karena dapat mengirim data awal tanpa enkripsi. Mode `require` tidak dipakai untuk host remote karena tidak memverifikasi sertifikat. Jangan set `PGSSLMODE`, dan jangan taruh parameter `ssl` atau `sslrootcert` di URL.
+
+   Untuk TLS terverifikasi ke Supabase atau server lain, unduh sertifikat CA dari dashboard, simpan di luar git, lalu isi salah satu: `DATABASE_CA_CERT` (isi PEM) atau `DATABASE_CA_CERT_PATH` (path file). Jika path tidak bisa dibaca, aplikasi menolak mulai. Aktifkan juga **Enforce SSL** di pengaturan database Supabase.
 
 3. Install dependency dari lockfile:
 
@@ -36,28 +65,96 @@ Database, Docker, dan layanan berbayar **belum dibutuhkan** pada tahap ini.
    npm ci
    ```
 
-4. Jalankan server pengembangan:
+4. Nyalakan PostgreSQL dan Mailpit:
+
+   ```bash
+   docker compose up -d --wait
+   ```
+
+   Port database dan Mailpit hanya terbuka di `127.0.0.1`, jadi hanya komputer Anda yang bisa mengaksesnya. Jika port 5432, 1025, atau 8025 sudah dipakai, ubah `POSTGRES_PORT`, `MAILPIT_SMTP_PORT`, atau `MAILPIT_UI_PORT` di `.env`, lalu samakan URL database bila port Postgres berubah.
+
+   Tunggu sampai keduanya sehat:
+
+   ```bash
+   docker compose ps
+   ```
+
+   Database siap jika service `db` berstatus healthy. Cek koneksi:
+
+   ```bash
+   docker compose exec db pg_isready -U platform -d platform_event
+   ```
+
+5. Jalankan migration pada database kosong:
+
+   ```bash
+   npm run db:migrate
+   ```
+
+   Untuk database test, pakai perintah ini. Skrip membaca `.env.local` sendiri, lalu membuat database test jika belum ada:
+
+   ```bash
+   npm run db:migrate:test
+   ```
+
+   Perintah ini membaca file di folder `drizzle/` dan mencatat migration yang sudah jalan. Aman diulang: migration yang sudah diterapkan tidak dijalankan dua kali.
+
+6. Jalankan server pengembangan:
 
    ```bash
    npm run dev
    ```
 
-5. Buka [http://localhost:3000](http://localhost:3000). Halaman awal berbahasa Indonesia akan tampil.
+7. Buka [http://localhost:3000](http://localhost:3000). Halaman awal berbahasa Indonesia akan tampil.
+
+   Jika environment wajib kosong atau salah, aplikasi menolak mulai dan hanya menyebut **nama** variabel yang bermasalah. Nilai secret tidak dicetak.
+
+## Membuka Mailpit
+
+Mailpit adalah penangkap email lokal. Email uji tidak dikirim ke internet.
+
+- Antarmuka web: [http://localhost:8025](http://localhost:8025)
+- SMTP untuk aplikasi nanti: `localhost` port `1025`
+
+Pengiriman email dari aplikasi ditambahkan pada US-004. Pada tahap ini Anda cukup memastikan Mailpit terbuka.
+
+## Integration test
+
+Unit test tidak membutuhkan database:
+
+```bash
+npm test
+```
+
+Integration test memakai `TEST_DATABASE_URL`, bukan database pengembangan. Nama database wajib memuat kata `test` dan host harus lokal. `APP_ENV` harus `test`. Jika `APP_ENV` berisi nilai lain, misalnya `local`, test ditolak.
+
+```bash
+docker compose up -d --wait
+npm run db:migrate:test
+APP_ENV=test npm run test:integration
+```
 
 ## Perintah yang sering dipakai
 
-| Perintah             | Fungsi                                               |
-| -------------------- | ---------------------------------------------------- |
-| `npm run dev`        | Menjalankan aplikasi di mode pengembangan            |
-| `npm run lint`       | Memeriksa gaya kode dengan ESLint dan Prettier       |
-| `npm run format`     | Merapikan format file secara otomatis                |
-| `npm run typecheck`  | Memeriksa tipe TypeScript tanpa menghasilkan file JS |
-| `npm test`           | Menjalankan unit test Vitest sekali                  |
-| `npm run test:watch` | Menjalankan Vitest dan mengulang saat file berubah   |
-| `npm run build`      | Membuat build production                             |
-| `npm start`          | Menjalankan hasil build production                   |
+| Perintah                   | Fungsi                                               |
+| -------------------------- | ---------------------------------------------------- |
+| `docker compose up -d`     | Menyalakan PostgreSQL (`db`) dan Mailpit             |
+| `docker compose ps`        | Melihat status service Docker                        |
+| `docker compose down`      | Menghentikan service Docker                          |
+| `npm run db:migrate`       | Menjalankan migration Drizzle                        |
+| `npm run db:migrate:test`  | Menyiapkan lalu migrasi database test                |
+| `npm run db:generate`      | Membuat file migration baru dari perubahan schema    |
+| `npm run dev`              | Menjalankan aplikasi di mode pengembangan            |
+| `npm run lint`             | Memeriksa gaya kode dengan ESLint dan Prettier       |
+| `npm run format`           | Merapikan format file secara otomatis                |
+| `npm run typecheck`        | Memeriksa tipe TypeScript tanpa menghasilkan file JS |
+| `npm test`                 | Menjalankan unit test Vitest sekali                  |
+| `npm run test:integration` | Menjalankan integration test ke PostgreSQL sungguhan |
+| `npm run test:watch`       | Menjalankan Vitest dan mengulang saat file berubah   |
+| `npm run build`            | Membuat build production                             |
+| `npm start`                | Menjalankan hasil build production                   |
 
-CI GitHub Actions menjalankan install dari lockfile, lint, typecheck, test, pemeriksaan secret, dan build pada pull request serta push ke `main`.
+CI GitHub Actions menjalankan install dari lockfile, lint, typecheck, unit test, migration pada PostgreSQL, integration test, cek drift migration, pemeriksaan secret, build, dan smoke test env tidak valid pada pull request serta push ke `main`.
 
 ## Fungsi folder tingkat atas
 
@@ -67,16 +164,17 @@ CI GitHub Actions menjalankan install dari lockfile, lint, typecheck, test, peme
 | `src/modules/`       | Modul bisnis (identity, community, events, dan lainnya). Setiap modul punya `service.ts` (pintu publik) dan `repository.ts` (akses data modul itu). Modul lain hanya boleh memanggil `service.ts`. Aturan ini dicek ESLint. |
 | `src/adapters/`      | Tempat adapter pembayaran, WhatsApp, email, dan penyimpanan file. Implementasinya menyusul.                                                                                                                                 |
 | `src/jobs/`          | Kerangka antrean job dan outbox. Implementasinya menyusul.                                                                                                                                                                  |
-| `src/db/`            | Kerangka klien database. Koneksi PostgreSQL ditambahkan pada US-002.                                                                                                                                                        |
-| `src/lib/`           | Helper bersama (nama aplikasi, dan kerangka logger, auth, uang, waktu).                                                                                                                                                     |
+| `src/db/`            | Klien PostgreSQL, helper transaksi, dan schema gabungan untuk Drizzle.                                                                                                                                                      |
+| `src/lib/`           | Helper bersama, termasuk validasi environment dengan Zod.                                                                                                                                                                   |
 | `src/components/`    | Komponen UI bersama.                                                                                                                                                                                                        |
 | `tests/`             | Unit test, integration test, e2e, dan fixture.                                                                                                                                                                              |
 | `docs/`              | PRD, ARD, ADR, backlog, dan rencana sprint.                                                                                                                                                                                 |
 | `public/`            | File statis.                                                                                                                                                                                                                |
-| `scripts/`           | Skrip seed, reset demo, dan worker. Diisi pada story berikutnya.                                                                                                                                                            |
-| `drizzle/`           | File migration database. Diisi pada US-002.                                                                                                                                                                                 |
+| `scripts/`           | Skrip migration, serta seed, reset demo, dan worker pada story berikutnya.                                                                                                                                                  |
+| `drizzle/`           | File migration SQL dan catatan Drizzle.                                                                                                                                                                                     |
+| `docker-compose.yml` | Service lokal `db` (PostgreSQL) dan `mailpit`.                                                                                                                                                                              |
 | `.github/workflows/` | Workflow CI.                                                                                                                                                                                                                |
-| `.env.example`       | Contoh variabel environment tanpa secret.                                                                                                                                                                                   |
+| `.env.example`       | Contoh variabel environment tanpa secret sungguhan.                                                                                                                                                                         |
 | `.nvmrc`             | Versi Node.js yang dipakai pengembangan dan CI.                                                                                                                                                                             |
 | `graphify-out/`      | Knowledge graph Graphify dari kode proyek: `graph.json`, `GRAPH_REPORT.md`, dan `graph.html`.                                                                                                                               |
 | `.graphifyignore`    | Aturan file yang dilewati Graphify saat membangun graph.                                                                                                                                                                    |
