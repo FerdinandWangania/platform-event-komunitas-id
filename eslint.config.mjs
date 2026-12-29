@@ -86,6 +86,7 @@ const eslintConfig = defineConfig([
     "coverage/**",
     "next-env.d.ts",
     "docs/**",
+    "graphify-out/**",
   ]),
 ]);
 

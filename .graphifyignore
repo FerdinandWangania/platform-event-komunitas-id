@@ -1,0 +1,13 @@
+# Aturan khusus Graphify. Sintaks sama dengan .gitignore.
+# node_modules, .next, lockfile, dan graphify-out sudah dilewati secara bawaan.
+
+# Hasil coverage tes
+coverage/
+
+# Artefak Graphify yang bersifat cache atau khusus mesin
+graphify-out/cache/
+graphify-out/manifest.json
+graphify-out/.graphify_root
+graphify-out/.graphify_analysis.json
+graphify-out/.graphify_partition_cache.json
+graphify-out/.graphify_build.json

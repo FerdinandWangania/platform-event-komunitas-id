@@ -43,3 +43,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Graphify: simpan graph, laporan, dan tampilan HTML; abaikan cache serta file khusus mesin
+graphify-out/cache/
+graphify-out/manifest.json
+graphify-out/.graphify_root
+graphify-out/.graphify_analysis.json
+graphify-out/.graphify_partition_cache.json
+graphify-out/.graphify_build.json
+graphify-out/GRAPH_TREE.html
