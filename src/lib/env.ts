@@ -59,6 +59,11 @@ export const envSchema = z
     CREDENTIALS_ENCRYPTION_KEY: secretValue,
     JOB_RUNNER_SECRET: secretValue,
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+    TRUSTED_PROXY: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
+    TRUSTED_PROXY_HOPS: z.coerce.number().int().min(1).max(5).default(1),
   })
   .superRefine((value, ctx) => {
     // Placeholder .env.example ditolak di semua lingkungan, termasuk local,
@@ -318,6 +323,8 @@ function normalizeEnvSource(
     ),
     JOB_RUNNER_SECRET: emptyToUndefined(source.JOB_RUNNER_SECRET),
     LOG_LEVEL: emptyToUndefined(source.LOG_LEVEL),
+    TRUSTED_PROXY: emptyToUndefined(source.TRUSTED_PROXY),
+    TRUSTED_PROXY_HOPS: emptyToUndefined(source.TRUSTED_PROXY_HOPS),
   };
 }
 

@@ -31,6 +31,8 @@ describe("validasi environment", () => {
   it("TC-002-16 menerima fixture lengkap untuk local dan test", () => {
     expect(parseEnv(validEnv({ APP_ENV: "local" })).APP_ENV).toBe("local");
     expect(parseEnv(validEnv({ APP_ENV: "test" })).LOG_LEVEL).toBe("info");
+    expect(parseEnv(validEnv({ APP_ENV: "test" })).TRUSTED_PROXY).toBe(false);
+    expect(parseEnv(validEnv({ APP_ENV: "test" })).TRUSTED_PROXY_HOPS).toBe(1);
   });
 
   it.each(REQUIRED_ENV_KEYS)(

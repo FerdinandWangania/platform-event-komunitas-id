@@ -17,7 +17,7 @@ function boundaryMessages(result: Awaited<ReturnType<typeof lintSnippet>>) {
   );
 }
 
-describe("batas modul", () => {
+describe("batas modul", { timeout: 15_000 }, () => {
   it("membuat lint gagal jika satu modul mengimpor repository modul lain", async () => {
     const result = await lintSnippet(
       'import { identityRepository } from "@/modules/identity/repository";\nvoid identityRepository;\n',

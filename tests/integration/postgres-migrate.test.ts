@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   cpSync,
   mkdtempSync,
@@ -19,6 +19,7 @@ import { timestamptzNotNull, uuidPrimaryKey } from "@/db/conventions";
 import { withTransaction } from "@/db/tx";
 import { resetEnvCache } from "@/lib/env";
 import { CANARY_TOKEN } from "../helpers/env-fixture";
+import { startCredentialEchoServer } from "../helpers/fake-pg-server";
 import {
   createEmptyTestDatabase,
   dropTestDatabase,
@@ -83,6 +84,38 @@ describe("PostgreSQL sungguhan setelah migration CI", () => {
     expect(byName.id?.column_default).toContain("gen_random_uuid");
     expect(byName.created_at?.data_type).toBe("timestamp with time zone");
     expect(byName.price_idr?.data_type).toBe("bigint");
+
+    const domainTables = await sql<
+      { table_name: string; column_name: string; data_type: string }[]
+    >`
+      select table_name, column_name, data_type
+      from information_schema.columns
+      where table_schema = 'public'
+        and table_name in ('audit_logs', 'rate_limits')
+      order by table_name, column_name
+    `;
+    const auditId = domainTables.find(
+      (column) =>
+        column.table_name === "audit_logs" && column.column_name === "id",
+    );
+    const auditTime = domainTables.find(
+      (column) =>
+        column.table_name === "audit_logs" &&
+        column.column_name === "created_at",
+    );
+    const rateId = domainTables.find(
+      (column) =>
+        column.table_name === "rate_limits" && column.column_name === "id",
+    );
+    const rateWindow = domainTables.find(
+      (column) =>
+        column.table_name === "rate_limits" &&
+        column.column_name === "window_started_at",
+    );
+    expect(auditId?.data_type).toBe("uuid");
+    expect(auditTime?.data_type).toBe("timestamp with time zone");
+    expect(rateId?.data_type).toBe("uuid");
+    expect(rateWindow?.data_type).toBe("timestamp with time zone");
   });
 
   it("TC-002-08 memastikan pgcrypto aktif dan jurnal migration tercatat", async () => {
@@ -335,26 +368,51 @@ describe("pilihan URL dan kegagalan migration", () => {
     );
   });
 
-  it("db:migrate:test meredaksi password dan URL jika koneksi admin gagal", () => {
+  it("db:migrate:test meredaksi password yang digemakan server palsu", async () => {
     const dummyPassword = "dummy-password-bocor";
-    const dummyUrl = `postgresql://platform:${dummyPassword}@127.0.0.1:1/platform_event_test`;
-    const failed = spawnSync("npx", ["tsx", "scripts/migrate.ts", "--test"], {
-      encoding: "utf8",
-      timeout: 20000,
-      env: {
-        ...process.env,
-        CI: "true",
-        APP_ENV: "test",
+    const secrets = { password: dummyPassword, url: "" };
+    const echo = await startCredentialEchoServer(secrets);
+    const dummyUrl = `postgresql://platform:${dummyPassword}@127.0.0.1:${echo.port}/platform_event_test`;
+    secrets.url = dummyUrl;
+
+    try {
+      const rawClient = postgres(dummyUrl, {
+        max: 1,
+        prepare: false,
+        connect_timeout: 3,
+        onnotice: () => undefined,
+      });
+      let rawMessage = "";
+      try {
+        await rawClient`select 1`;
+      } catch (error) {
+        rawMessage = error instanceof Error ? error.message : String(error);
+      } finally {
+        await rawClient.end({ timeout: 1 }).catch(() => undefined);
+      }
+
+      // Server palsu memang menggemakan kredensial. Tanpa sanitasi,
+      // tes ini akan gagal karena password muncul di output.
+      expect(rawMessage).toContain(dummyPassword);
+
+      // spawn async: spawnSync memblokir event loop, sehingga server
+      // palsu di proses yang sama tidak bisa membalas.
+      const failed = await runMigrateTestAsync({
         TEST_DATABASE_URL: dummyUrl,
         DATABASE_URL: dummyUrl,
         DIRECT_DATABASE_URL: dummyUrl,
-      },
-    });
-    const output = `${failed.stdout}${failed.stderr}`;
-    expect(failed.status).not.toBe(0);
-    expect(output).not.toContain(dummyPassword);
-    expect(output).not.toContain(dummyUrl);
-    expect(output).not.toContain("postgresql://");
+      });
+      const output = `${failed.stdout}${failed.stderr}`;
+      expect(failed.status).not.toBe(0);
+      expect(output).toContain("Migration gagal");
+      expect(output).toContain("password authentication failed");
+      expect(output).not.toContain("CONNECT_TIMEOUT");
+      expect(output).not.toContain(dummyPassword);
+      expect(output).not.toContain(dummyUrl);
+      expect(output).not.toContain("postgresql://");
+    } finally {
+      await echo.close();
+    }
   });
 
   it("TC-002-15 membatalkan migration rusak beserta catatan jurnalnya", async () => {
@@ -363,7 +421,7 @@ describe("pilihan URL dan kegagalan migration", () => {
     const workdir = mkdtempSync(join(tmpdir(), "drizzle-broken-"));
     cpSync("drizzle", join(workdir, "drizzle"), { recursive: true });
     writeFileSync(
-      join(workdir, "drizzle", "0001_broken.sql"),
+      join(workdir, "drizzle", "0003_broken.sql"),
       "CREATE TABLE qa_broken_probe (id uuid primary key);\nSELECT 1/0;\n",
     );
     const journal = JSON.parse(
@@ -372,10 +430,10 @@ describe("pilihan URL dan kegagalan migration", () => {
       entries: Array<Record<string, unknown>>;
     };
     journal.entries.push({
-      idx: 1,
+      idx: journal.entries.length,
       version: "7",
       when: Date.now(),
-      tag: "0001_broken",
+      tag: "0003_broken",
       breakpoints: true,
     });
     writeFileSync(
@@ -405,7 +463,10 @@ describe("pilihan URL dan kegagalan migration", () => {
       const journalRows = await sql<{ id: number }[]>`
         select id from drizzle.__drizzle_migrations
       `;
-      expect(journalRows).toHaveLength(1);
+      const appliedBeforeBroken = readdirSync("drizzle").filter((name) =>
+        name.endsWith(".sql"),
+      );
+      expect(journalRows).toHaveLength(appliedBeforeBroken.length);
     } finally {
       await sql.end({ timeout: 5 });
       await dropTestDatabase(brokenDb);
@@ -477,6 +538,41 @@ function runMigrate(overrides: Record<string, string>) {
       CI: "true",
       ...overrides,
     },
+  });
+}
+
+function runMigrateTestAsync(
+  overrides: Record<string, string>,
+): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("npx", ["tsx", "scripts/migrate.ts", "--test"], {
+      env: {
+        ...process.env,
+        CI: "true",
+        APP_ENV: "test",
+        ...overrides,
+      },
+    });
+    let stdout = "";
+    let stderr = "";
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error("migrate:test melebihi batas waktu"));
+    }, 20000);
+    child.stdout.on("data", (chunk: Buffer | string) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on("data", (chunk: Buffer | string) => {
+      stderr += chunk.toString();
+    });
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on("close", (status) => {
+      clearTimeout(timer);
+      resolve({ status, stdout, stderr });
+    });
   });
 }
 
