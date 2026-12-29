@@ -8,6 +8,8 @@ export default defineConfig({
     exclude: ["**/node_modules/**"],
     setupFiles: ["tests/integration/setup.ts"],
     fileParallelism: false,
+    testTimeout: 30000,
+    hookTimeout: 30000,
   },
   resolve: {
     alias: {

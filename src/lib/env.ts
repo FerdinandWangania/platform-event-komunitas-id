@@ -2,6 +2,10 @@ import { z } from "zod";
 
 const APP_ENVS = ["local", "test", "demo", "selfhost"] as const;
 
+const EXAMPLE_PLACEHOLDER_SECRETS = new Set([
+  "ganti-dengan-string-acak-minimal-32-karakter",
+]);
+
 const postgresUrl = z
   .string()
   .min(1)
@@ -14,19 +18,40 @@ const secretValue = z.string().min(32);
  * Secret milik story berikutnya (provider email, pembayaran, dll.) belum
  * diwajibkan di sini.
  */
-export const envSchema = z.object({
-  APP_ENV: z.enum(APP_ENVS),
-  APP_BASE_URL: z.url(),
-  DATABASE_URL: postgresUrl,
-  DIRECT_DATABASE_URL: postgresUrl.optional(),
-  SESSION_SECRET: secretValue,
-  TOKEN_ENCRYPTION_KEY: secretValue,
-  CREDENTIALS_ENCRYPTION_KEY: secretValue,
-  JOB_RUNNER_SECRET: secretValue,
-  LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).optional(),
-});
+export const envSchema = z
+  .object({
+    APP_ENV: z.enum(APP_ENVS),
+    APP_BASE_URL: z.url(),
+    DATABASE_URL: postgresUrl,
+    DIRECT_DATABASE_URL: postgresUrl.optional(),
+    SESSION_SECRET: secretValue,
+    TOKEN_ENCRYPTION_KEY: secretValue,
+    CREDENTIALS_ENCRYPTION_KEY: secretValue,
+    JOB_RUNNER_SECRET: secretValue,
+    LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  })
+  .superRefine((value, ctx) => {
+    // Placeholder .env.example ditolak di semua lingkungan, termasuk local,
+    // agar secret contoh tidak terpakai saat aplikasi mulai.
+    for (const key of SECRET_KEYS) {
+      if (isPlaceholderSecret(value[key])) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: "placeholder tidak diizinkan",
+        });
+      }
+    }
+  });
 
 export type AppEnv = z.infer<typeof envSchema>;
+
+const SECRET_KEYS = [
+  "SESSION_SECRET",
+  "TOKEN_ENCRYPTION_KEY",
+  "CREDENTIALS_ENCRYPTION_KEY",
+  "JOB_RUNNER_SECRET",
+] as const;
 
 export class EnvValidationError extends Error {
   readonly variableNames: string[];
@@ -74,23 +99,39 @@ export function getMigrationDatabaseUrl(
 ): string {
   const direct = emptyToUndefined(source.DIRECT_DATABASE_URL);
   const pooled = emptyToUndefined(source.DATABASE_URL);
-  const candidate = direct ?? pooled;
 
-  if (!candidate) {
-    throw new EnvValidationError(
-      direct === undefined && source.DIRECT_DATABASE_URL !== undefined
-        ? ["DIRECT_DATABASE_URL", "DATABASE_URL"]
-        : ["DATABASE_URL"],
-    );
+  if (direct) {
+    if (!isPostgresUrl(direct)) {
+      throw new EnvValidationError(["DIRECT_DATABASE_URL"]);
+    }
+    return direct;
   }
 
-  if (!isPostgresUrl(candidate)) {
-    throw new EnvValidationError([
-      direct ? "DIRECT_DATABASE_URL" : "DATABASE_URL",
-    ]);
+  if (source.DIRECT_DATABASE_URL !== undefined && direct === undefined) {
+    // Nilai direct ada tetapi kosong: jangan diam-diam memakai URL lain
+    // jika DATABASE_URL juga kosong.
+    if (!pooled) {
+      throw new EnvValidationError(["DIRECT_DATABASE_URL", "DATABASE_URL"]);
+    }
   }
 
-  return candidate;
+  if (!pooled) {
+    throw new EnvValidationError(["DATABASE_URL"]);
+  }
+
+  if (!isPostgresUrl(pooled)) {
+    throw new EnvValidationError(["DATABASE_URL"]);
+  }
+
+  return pooled;
+}
+
+export function isPlaceholderSecret(value: string): boolean {
+  return (
+    EXAMPLE_PLACEHOLDER_SECRETS.has(value) ||
+    value.startsWith("ganti-") ||
+    value.includes("ganti-dengan-string-acak")
+  );
 }
 
 function normalizeEnvSource(

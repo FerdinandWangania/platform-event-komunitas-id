@@ -36,6 +36,7 @@ yarn-error.log*
 # env files — abaikan semua .env*, kecuali contoh tanpa secret
 .env*
 !.env.example
+.env*.smoke-bak
 
 # vercel
 .vercel

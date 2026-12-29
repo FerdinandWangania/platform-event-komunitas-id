@@ -36,10 +36,10 @@ jobs:
       APP_BASE_URL: http://localhost:3000
       DATABASE_URL: postgresql://platform:ci-postgres-password@localhost:5432/platform_event_test
       DIRECT_DATABASE_URL: postgresql://platform:ci-postgres-password@localhost:5432/platform_event_test
-      SESSION_SECRET: ci-placeholder-session-secret-value
-      TOKEN_ENCRYPTION_KEY: ci-placeholder-token-encryption-key
-      CREDENTIALS_ENCRYPTION_KEY: ci-placeholder-credentials-key-32
-      JOB_RUNNER_SECRET: ci-placeholder-job-runner-secret-32
+      SESSION_SECRET: ci-session-secret-not-for-prod-01
+      TOKEN_ENCRYPTION_KEY: ci-token-encryption-key-not-prod1
+      CREDENTIALS_ENCRYPTION_KEY: ci-credentials-key-not-for-prod1
+      JOB_RUNNER_SECRET: ci-job-runner-secret-not-for-prod
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,6 +79,15 @@ jobs:
       - name: Integration test
         run: npm run test:integration
 
+      - name: Integration test ulang
+        run: npm run test:integration
+
+      - name: Drift migration
+        run: |
+          npm run db:generate
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+
       - name: Secret scan
         run: |
           GITLEAKS_VERSION=8.30.1
@@ -90,3 +99,13 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Smoke startup env tidak valid
+        run: npm run test:startup
+
+      - name: Canary tidak masuk bundle browser
+        run: |
+          if grep -R "CANARY_TOKEN_7F3A" .next/static >/dev/null 2>&1; then
+            echo "Canary ditemukan di bundle browser."
+            exit 1
+          fi

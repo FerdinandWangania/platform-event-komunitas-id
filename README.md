@@ -47,7 +47,7 @@ Jangan mengubah tabel langsung lewat aplikasi database. Tambah atau ubah schema 
 
    File `.env.local` dipakai aplikasi. File `.env` dibaca Docker Compose. Keduanya hanya untuk komputer Anda. Jangan di-commit.
 
-   Ganti password database dan isi secret dengan nilai acak. Contoh membuat secret:
+   Ganti password database dan isi secret dengan nilai acak. Placeholder seperti `ganti-dengan-string-acak-minimal-32-karakter` ditolak saat aplikasi mulai. Contoh membuat secret:
 
    ```bash
    openssl rand -hex 32
@@ -64,8 +64,10 @@ Jangan mengubah tabel langsung lewat aplikasi database. Tambah atau ubah schema 
 4. Nyalakan PostgreSQL dan Mailpit:
 
    ```bash
-   docker compose up -d
+   docker compose up -d --wait
    ```
+
+   Port database dan Mailpit hanya terbuka di `127.0.0.1`, jadi hanya komputer Anda yang bisa mengaksesnya. Jika port 5432, 1025, atau 8025 sudah dipakai, ubah `POSTGRES_PORT`, `MAILPIT_SMTP_PORT`, atau `MAILPIT_UI_PORT` di `.env`, lalu samakan URL database bila port Postgres berubah.
 
    Tunggu sampai keduanya sehat:
 
@@ -141,7 +143,7 @@ npm run test:integration
 | `npm run build`            | Membuat build production                             |
 | `npm start`                | Menjalankan hasil build production                   |
 
-CI GitHub Actions menjalankan install dari lockfile, lint, typecheck, unit test, migration pada PostgreSQL, integration test, pemeriksaan secret, dan build pada pull request serta push ke `main`.
+CI GitHub Actions menjalankan install dari lockfile, lint, typecheck, unit test, migration pada PostgreSQL, integration test, cek drift migration, pemeriksaan secret, build, dan smoke test env tidak valid pada pull request serta push ke `main`.
 
 ## Fungsi folder tingkat atas
 

@@ -15,6 +15,7 @@ export function createPostgresClient(connectionString: string): SqlClient {
     prepare: false,
     ssl: needsSsl(connectionString) ? "require" : undefined,
     onnotice: () => undefined,
+    connect_timeout: 5,
   });
 }
 

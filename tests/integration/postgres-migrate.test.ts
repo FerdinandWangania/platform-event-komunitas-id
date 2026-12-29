@@ -1,81 +1,393 @@
-import { readdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sql as dsql } from "drizzle-orm";
+import { closeDb } from "@/db/client";
+import { withTransaction } from "@/db/tx";
+import { resetEnvCache } from "@/lib/env";
+import { CANARY_TOKEN } from "../helpers/env-fixture";
+import {
+  createEmptyTestDatabase,
+  dropTestDatabase,
+  requireDatabaseUrl,
+} from "../helpers/postgres-admin";
 
-const databaseUrl = process.env.DATABASE_URL;
+const databaseUrl = requireDatabaseUrl();
 
-describe("PostgreSQL sungguhan setelah migration", () => {
-  let sql: ReturnType<typeof postgres> | undefined;
+describe("PostgreSQL sungguhan setelah migration CI", () => {
+  let sql: ReturnType<typeof postgres>;
 
-  beforeAll(async () => {
-    if (!databaseUrl) {
-      throw new Error(
-        "DATABASE_URL wajib diisi untuk integration test. Jalankan PostgreSQL yang sudah dimigrasikan.",
-      );
-    }
-
+  beforeAll(() => {
     sql = postgres(databaseUrl, {
       max: 1,
       prepare: false,
       onnotice: () => undefined,
     });
-    const db = drizzle(sql);
-    await migrate(db, { migrationsFolder: "./drizzle" });
   });
 
   afterAll(async () => {
-    await sql?.end({ timeout: 5 });
+    await sql.end({ timeout: 5 });
+    await closeDb();
+    resetEnvCache();
   });
 
-  function db() {
-    if (!sql) {
-      throw new Error("Koneksi PostgreSQL belum siap.");
-    }
-    return sql;
-  }
+  it("TC-002-24 memakai PostgreSQL nyata yang sudah dimigrasi sebelum test", async () => {
+    const meta = await sql<
+      { db: string; version: string }[]
+    >`select current_database() as db, version() as version`;
+    expect(meta[0]?.version).toMatch(/PostgreSQL/i);
+    expect(meta[0]?.db.length).toBeGreaterThan(0);
 
-  it("terhubung ke PostgreSQL dan mencatat migration Drizzle", async () => {
-    const ping = await db()<{ ok: number }[]>`select 1 as ok`;
-    expect(ping[0]?.ok).toBe(1);
-
-    const migrations = await db()<{ hash: string }[]>`
-      select hash from drizzle.__drizzle_migrations
+    const migrations = await sql<{ id: number }[]>`
+      select id from drizzle.__drizzle_migrations
     `;
     expect(migrations.length).toBeGreaterThan(0);
-  });
 
-  it("mendukung konvensi ARD 9.1: UUID acak dan timestamptz UTC", async () => {
-    const rows = await db()<{ id: string; created_at: string; tz: string }[]>`
-      select
-        gen_random_uuid()::text as id,
-        now()::text as created_at,
-        current_setting('TimeZone') as tz
-    `;
-
-    expect(rows[0]?.id).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
-    );
-    expect(rows[0]?.created_at).toMatch(/\+00/);
-    expect(["UTC", "Etc/UTC"]).toContain(rows[0]?.tz);
-  });
-
-  it("belum membuat tabel domain yang menjadi milik story berikutnya", async () => {
-    const tables = await db()<{ tablename: string }[]>`
-      select tablename
-      from pg_tables
-      where schemaname = 'public'
-      order by tablename
-    `;
-
-    expect(tables.map((table) => table.tablename)).toEqual([]);
-  });
-
-  it("menyimpan file migration SQL di folder drizzle", () => {
     const files = readdirSync("drizzle").filter((name) =>
       name.endsWith(".sql"),
     );
-    expect(files.length).toBeGreaterThan(0);
+    expect(migrations.length).toBe(files.length);
+  });
+
+  it("TC-002-08 memastikan pgcrypto aktif dan jurnal migration tercatat", async () => {
+    const extensions = await sql<{ extname: string }[]>`
+      select extname from pg_extension where extname = 'pgcrypto'
+    `;
+    expect(extensions).toHaveLength(1);
+
+    const journal = await sql<{ hash: string }[]>`
+      select hash from drizzle.__drizzle_migrations
+    `;
+    expect(journal.length).toBeGreaterThan(0);
+  });
+
+  it("TC-002-08 dan TC-002-10 menjaga UUID acak serta instan timestamptz", async () => {
+    await sql`
+      create temporary table qa_time_probe (
+        id uuid primary key default gen_random_uuid(),
+        happened_at timestamptz not null
+      )
+    `;
+    await sql`
+      insert into qa_time_probe (happened_at)
+      values ('2027-01-04T00:30:00+07:00')
+    `;
+
+    await sql`set time zone 'UTC'`;
+    const utc = await sql<{ happened_at: string }[]>`
+      select happened_at::text as happened_at from qa_time_probe
+    `;
+    await sql`set time zone 'Asia/Jakarta'`;
+    const jakarta = await sql<{ happened_at: string }[]>`
+      select happened_at::text as happened_at from qa_time_probe
+    `;
+
+    expect(utc[0]?.happened_at).toContain("2027-01-03 17:30:00");
+    expect(jakarta[0]?.happened_at).toContain("2027-01-04 00:30:00");
+  });
+
+  it("TC-002-09 menyimpan rupiah bulat dan menolak nilai negatif pada tabel sementara", async () => {
+    await sql`
+      create temporary table qa_money_probe (
+        id uuid primary key default gen_random_uuid(),
+        price_idr bigint not null check (price_idr >= 0),
+        status text not null check (status in ('draft', 'published'))
+      )
+    `;
+    await sql`
+      insert into qa_money_probe (price_idr, status)
+      values (12345, 'draft')
+    `;
+    const rows = await sql<{ price_idr: string }[]>`
+      select price_idr::text as price_idr from qa_money_probe
+    `;
+    expect(rows[0]?.price_idr).toBe("12345");
+
+    await expect(
+      sql`insert into qa_money_probe (price_idr, status) values (-1, 'draft')`,
+    ).rejects.toThrow();
+  });
+
+  it("TC-002-11 commit dan rollback lewat withTransaction", async () => {
+    await sql`
+      create table if not exists qa_tx_probe (
+        id uuid primary key default gen_random_uuid(),
+        label text not null
+      )
+    `;
+    await sql`delete from qa_tx_probe`;
+
+    await withTransaction(async (tx) => {
+      await tx.execute(
+        dsql`insert into qa_tx_probe (label) values ('satu'), ('dua')`,
+      );
+    });
+    const committed = await sql<{ count: string }[]>`
+      select count(*)::text as count from qa_tx_probe
+    `;
+    expect(committed[0]?.count).toBe("2");
+
+    await expect(
+      withTransaction(async (tx) => {
+        await tx.execute(dsql`insert into qa_tx_probe (label) values ('tiga')`);
+        throw new Error("gagal di tengah transaksi");
+      }),
+    ).rejects.toThrow(/gagal di tengah transaksi/);
+
+    const afterRollback = await sql<{ count: string }[]>`
+      select count(*)::text as count from qa_tx_probe
+    `;
+    expect(afterRollback[0]?.count).toBe("2");
+    await sql`drop table qa_tx_probe`;
+  });
+
+  it("TC-002-29 menyimpan teks berparameter tanpa merangkai SQL", async () => {
+    await sql`
+      create temporary table qa_quote_probe (
+        id uuid primary key default gen_random_uuid(),
+        name text not null
+      )
+    `;
+    const name = "Komunitas D'Art";
+    await sql`insert into qa_quote_probe (name) values (${name})`;
+    const rows = await sql<{ name: string }[]>`
+      select name from qa_quote_probe
+    `;
+    expect(rows[0]?.name).toBe(name);
   });
 });
+
+describe("migration dari database kosong", () => {
+  const freshDb = "platform_event_qa_migrate";
+  let freshUrl = "";
+
+  beforeAll(async () => {
+    freshUrl = await createEmptyTestDatabase(freshDb);
+  });
+
+  afterAll(async () => {
+    await dropTestDatabase(freshDb);
+  });
+
+  it("TC-002-06 dan TC-002-07 migration kosong berhasil dan aman diulang", async () => {
+    const first = runMigrate({
+      DATABASE_URL: freshUrl,
+      DIRECT_DATABASE_URL: freshUrl,
+    });
+    expect(first.status).toBe(0);
+
+    const sql = postgres(freshUrl, {
+      max: 1,
+      prepare: false,
+      onnotice: () => undefined,
+    });
+    try {
+      const journal = await sql<{ hash: string }[]>`
+        select hash from drizzle.__drizzle_migrations
+      `;
+      const files = readdirSync("drizzle").filter((name) =>
+        name.endsWith(".sql"),
+      );
+      expect(journal).toHaveLength(files.length);
+
+      await sql`create temporary table qa_marker (id int)`;
+      const second = runMigrate({
+        DATABASE_URL: freshUrl,
+        DIRECT_DATABASE_URL: freshUrl,
+      });
+      expect(second.status).toBe(0);
+
+      const journalAgain = await sql<{ hash: string }[]>`
+        select hash from drizzle.__drizzle_migrations
+      `;
+      expect(journalAgain).toHaveLength(journal.length);
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+  });
+});
+
+describe("pilihan URL dan kegagalan migration", () => {
+  const dbA = "platform_event_qa_direct";
+  const dbB = "platform_event_qa_pooled";
+
+  afterAll(async () => {
+    await dropTestDatabase(dbA);
+    await dropTestDatabase(dbB);
+  });
+
+  it("TC-002-13 memakai DIRECT_DATABASE_URL lebih dulu, lalu DATABASE_URL", async () => {
+    const urlA = await createEmptyTestDatabase(dbA);
+    const urlB = await createEmptyTestDatabase(dbB);
+
+    const first = runMigrate({
+      DATABASE_URL: urlB,
+      DIRECT_DATABASE_URL: urlA,
+    });
+    expect(first.status).toBe(0);
+
+    const sqlA = postgres(urlA, { max: 1, prepare: false });
+    const sqlB = postgres(urlB, { max: 1, prepare: false });
+    try {
+      const journalA = await sqlA<{ exists: boolean }[]>`
+        select exists(
+          select 1 from information_schema.tables
+          where table_schema = 'drizzle' and table_name = '__drizzle_migrations'
+        ) as exists
+      `;
+      const journalB = await sqlB<{ exists: boolean }[]>`
+        select exists(
+          select 1 from information_schema.tables
+          where table_schema = 'drizzle' and table_name = '__drizzle_migrations'
+        ) as exists
+      `;
+      expect(journalA[0]?.exists).toBe(true);
+      expect(journalB[0]?.exists).toBe(false);
+    } finally {
+      await sqlA.end({ timeout: 5 });
+      await sqlB.end({ timeout: 5 });
+    }
+
+    const second = runMigrate({
+      DATABASE_URL: urlB,
+      DIRECT_DATABASE_URL: "",
+    });
+    expect(second.status).toBe(0);
+  });
+
+  it("TC-002-14 gagal cepat tanpa membocorkan password atau URL", () => {
+    const closed = runMigrate({
+      DATABASE_URL: "postgresql://platform:secret@127.0.0.1:1/platform_event",
+      DIRECT_DATABASE_URL:
+        "postgresql://platform:secret@127.0.0.1:1/platform_event",
+    });
+    expect(closed.status).not.toBe(0);
+    expect(closed.stdout + closed.stderr).not.toContain("secret");
+    expect(closed.stdout + closed.stderr).not.toContain("postgresql://");
+
+    const wrongPassword = runMigrate({
+      DATABASE_URL: databaseUrl.replace(/:[^:@]+@/, `:${CANARY_TOKEN}@`),
+      DIRECT_DATABASE_URL: databaseUrl.replace(/:[^:@]+@/, `:${CANARY_TOKEN}@`),
+    });
+    expect(wrongPassword.status).not.toBe(0);
+    expect(wrongPassword.stdout + wrongPassword.stderr).not.toContain(
+      CANARY_TOKEN,
+    );
+  });
+
+  it("TC-002-15 membatalkan migration rusak beserta catatan jurnalnya", async () => {
+    const brokenDb = "platform_event_qa_broken";
+    const brokenUrl = await createEmptyTestDatabase(brokenDb);
+    const workdir = mkdtempSync(join(tmpdir(), "drizzle-broken-"));
+    cpSync("drizzle", join(workdir, "drizzle"), { recursive: true });
+    writeFileSync(
+      join(workdir, "drizzle", "0001_broken.sql"),
+      "CREATE TABLE qa_broken_probe (id uuid primary key);\nSELECT 1/0;\n",
+    );
+    const journal = JSON.parse(
+      readFileSync(join(workdir, "drizzle", "meta", "_journal.json"), "utf8"),
+    ) as {
+      entries: Array<Record<string, unknown>>;
+    };
+    journal.entries.push({
+      idx: 1,
+      version: "7",
+      when: Date.now(),
+      tag: "0001_broken",
+      breakpoints: true,
+    });
+    writeFileSync(
+      join(workdir, "drizzle", "meta", "_journal.json"),
+      JSON.stringify(journal, null, 2),
+    );
+
+    const sql = postgres(brokenUrl, {
+      max: 1,
+      prepare: false,
+      onnotice: () => undefined,
+    });
+    try {
+      await migrate(drizzle(sql), { migrationsFolder: "./drizzle" });
+      await expect(
+        migrate(drizzle(sql), {
+          migrationsFolder: join(workdir, "drizzle"),
+        }),
+      ).rejects.toThrow();
+
+      const tables = await sql<{ tablename: string }[]>`
+        select tablename from pg_tables
+        where schemaname = 'public' and tablename = 'qa_broken_probe'
+      `;
+      expect(tables).toHaveLength(0);
+
+      const journalRows = await sql<{ id: number }[]>`
+        select id from drizzle.__drizzle_migrations
+      `;
+      expect(journalRows).toHaveLength(1);
+    } finally {
+      await sql.end({ timeout: 5 });
+      await dropTestDatabase(brokenDb);
+    }
+  });
+
+  it("TC-002-23 menerima password URL-encoded berisi karakter khusus", async () => {
+    const password = "p@ss:w/rd#1";
+    const role = "qa_special_user";
+    const admin = postgres(databaseUrl, { max: 1, prepare: false });
+    try {
+      await admin.unsafe(`DROP ROLE IF EXISTS ${role}`);
+      await admin.unsafe(
+        `CREATE ROLE ${role} LOGIN PASSWORD '${password.replaceAll("'", "''")}'`,
+      );
+      await admin.unsafe(
+        `GRANT CONNECT ON DATABASE "${currentDb()}" TO ${role}`,
+      );
+
+      const encoded = new URL(databaseUrl);
+      encoded.username = role;
+      encoded.password = password;
+      const client = postgres(encoded.toString(), {
+        max: 1,
+        prepare: false,
+        connect_timeout: 5,
+      });
+      try {
+        const rows = await client<{ ok: number }[]>`select 1 as ok`;
+        expect(rows[0]?.ok).toBe(1);
+      } finally {
+        await client.end({ timeout: 5 });
+      }
+    } finally {
+      await admin.unsafe(`DROP OWNED BY ${role}`);
+      await admin.unsafe(`DROP ROLE IF EXISTS ${role}`);
+      await admin.end({ timeout: 5 });
+    }
+  });
+});
+
+function runMigrate(overrides: Record<string, string>) {
+  return spawnSync("npx", ["tsx", "scripts/migrate.ts"], {
+    encoding: "utf8",
+    timeout: 20000,
+    env: {
+      ...process.env,
+      CI: "true",
+      ...overrides,
+    },
+  });
+}
+
+function currentDb(): string {
+  return new URL(databaseUrl).pathname.replace(/^\//, "");
+}
