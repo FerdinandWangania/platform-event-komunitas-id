@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { loadEnv } from "@/lib/env";
+import { loadEnv } from "../lib/env";
 
 type SqlClient = ReturnType<typeof postgres>;
 
@@ -13,7 +13,7 @@ export function createPostgresClient(connectionString: string): SqlClient {
     max: 10,
     // Pooler transaksi Supabase tidak mendukung prepared statements.
     prepare: false,
-    ssl: needsSsl(connectionString) ? { rejectUnauthorized: true } : undefined,
+    ssl: sslOptions(connectionString),
     onnotice: () => undefined,
     connect_timeout: 5,
   });
@@ -44,18 +44,28 @@ export async function closeDb(): Promise<void> {
   }
 }
 
-function needsSsl(connectionString: string): boolean {
+export function sslOptions(
+  connectionString: string,
+): { rejectUnauthorized: boolean } | undefined {
   try {
     const url = new URL(connectionString);
-    if (url.searchParams.get("sslmode") === "require") {
-      return true;
-    }
-    return (
+    const sslmode = url.searchParams.get("sslmode");
+    const supabaseHost =
       url.hostname.endsWith(".supabase.co") ||
       url.hostname.endsWith(".supabase.com") ||
-      url.hostname.includes("pooler.supabase.com")
-    );
+      url.hostname.includes("pooler.supabase.com");
+
+    if (sslmode === "verify-full" || sslmode === "verify-ca" || supabaseHost) {
+      return { rejectUnauthorized: true };
+    }
+
+    // libpq sslmode=require hanya mengenkripsi, tanpa memverifikasi sertifikat.
+    if (sslmode === "require") {
+      return { rejectUnauthorized: false };
+    }
+
+    return undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }

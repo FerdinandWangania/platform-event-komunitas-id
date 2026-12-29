@@ -51,6 +51,11 @@ async function main(): Promise<void> {
     for (const fileName of ENV_FILES) {
       if (existsSync(fileName)) {
         const backup = `${fileName}.smoke-bak`;
+        if (existsSync(backup)) {
+          throw new Error(
+            `Cadangan ${backup} sudah ada. Hapus atau kembalikan file itu sebelum menjalankan smoke test.`,
+          );
+        }
         renameSync(fileName, backup);
         moved.push([backup, fileName]);
       }
@@ -70,6 +75,10 @@ async function main(): Promise<void> {
       },
       stdio: ["ignore", "pipe", "pipe"],
       detached: true,
+    });
+    child.on("error", () => {
+      console.error("Gagal menjalankan next start.");
+      cleanupAndExit(1);
     });
 
     let output = "";

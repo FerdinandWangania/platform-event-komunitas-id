@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { sslOptions } from "@/db/client";
 import { assertSafeTestDatabaseName } from "../helpers/postgres-admin";
 
 describe("keamanan repository dan database test", () => {
@@ -36,6 +37,17 @@ describe("keamanan repository dan database test", () => {
     expect(() =>
       assertSafeTestDatabaseName("platform_event_qa_migrate"),
     ).not.toThrow();
+  });
+
+  it("sslmode=require mengenkripsi tanpa memaksa verifikasi sertifikat lokal", () => {
+    expect(
+      sslOptions(
+        "postgresql://platform:contoh@localhost:5432/platform_event?sslmode=require",
+      ),
+    ).toEqual({ rejectUnauthorized: false });
+    expect(
+      sslOptions("postgresql://platform:contoh@db.supabase.co:5432/postgres"),
+    ).toEqual({ rejectUnauthorized: true });
   });
 
   it("TC-002-31 menempatkan file fondasi sesuai struktur yang disepakati", () => {

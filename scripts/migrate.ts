@@ -1,11 +1,16 @@
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { getMigrationDatabaseUrl } from "../src/lib/env";
 import { loadEnvFiles } from "../src/lib/load-env-files";
 import { createPostgresClient } from "../src/db/client";
 
+const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+process.chdir(projectRoot);
+
 async function main(): Promise<void> {
-  loadEnvFiles();
+  loadEnvFiles(projectRoot);
 
   let connectionString: string;
   try {
@@ -22,7 +27,7 @@ async function main(): Promise<void> {
   const db = drizzle(client);
 
   try {
-    await migrate(db, { migrationsFolder: "./drizzle" });
+    await migrate(db, { migrationsFolder: resolve(projectRoot, "drizzle") });
     console.log("Migration selesai.");
   } catch (error) {
     console.error("Migration gagal:", sanitizeMigrationError(error));
