@@ -124,7 +124,7 @@ Logger di `src/lib/logger.ts` menulis satu objek JSON per baris. Email, token, s
 
 Aksi sensitif dicatat lewat `auditService.record()` di `src/modules/audit/service.ts`. Tabel `audit_logs` hanya bisa ditambah. Database menolak `UPDATE` dan `DELETE` lewat trigger.
 
-Pembatas percobaan ada di `src/lib/rate-limit.ts` dan tabel `rate_limits`. Penghitung disimpan di PostgreSQL, jadi beberapa instance memakai batas yang sama. Kunci email disimpan sebagai hash.
+Pembatas percobaan ada di `src/lib/rate-limit.ts` dan tabel `rate_limits`. Penghitung disimpan di PostgreSQL, jadi beberapa instance memakai batas yang sama. Kunci email disimpan sebagai hash. Jika IP klien tidak valid, request yang memakai kunci IP ditolak; pemanggil tanpa IP tidak digabung ke satu ember bersama. Header `X-Forwarded-For` hanya dipercaya jika `TRUSTED_PROXY=true`.
 
 Mutasi berbasis cookie diperiksa Origin-nya terhadap `APP_BASE_URL`. Pemeriksaan itu ada di `src/proxy.ts` dan helper `src/lib/origin-guard.ts`. Header `Host` dari klien tidak mengubah daftar Origin resmi.
 

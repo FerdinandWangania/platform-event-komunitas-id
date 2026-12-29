@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { sql as dsql } from "drizzle-orm";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -67,7 +68,7 @@ describe("audit log", () => {
     expect(stored[0]?.created_at.length).toBeGreaterThan(0);
   });
 
-  it("TC-003-06 menolak UPDATE dan DELETE pada audit_logs", async () => {
+  it("TC-003-06 menolak UPDATE, DELETE, dan TRUNCATE pada audit_logs", async () => {
     expect(auditService).not.toHaveProperty("update");
     expect(auditService).not.toHaveProperty("delete");
     expect(Object.keys(auditService).sort()).toEqual(
@@ -93,9 +94,45 @@ describe("audit log", () => {
     await expect(
       sql`delete from audit_logs where id = ${row.id}`,
     ).rejects.toThrow(/append-only/);
+    await expect(sql`truncate audit_logs`).rejects.toThrow(/append-only/);
+
+    const role = `qa_audit_app_${randomBytes(4).toString("hex")}`;
+    const password = randomBytes(12).toString("hex");
+    await sql.unsafe(`DROP ROLE IF EXISTS ${role}`);
+    await sql.unsafe(
+      `CREATE ROLE ${role} LOGIN PASSWORD '${password.replaceAll("'", "''")}'`,
+    );
+    try {
+      await sql.unsafe(`GRANT CONNECT ON DATABASE "${currentDb()}" TO ${role}`);
+      await sql.unsafe(`GRANT USAGE ON SCHEMA public TO ${role}`);
+      await sql.unsafe(`GRANT SELECT, INSERT ON TABLE audit_logs TO ${role}`);
+      const appUrl = new URL(databaseUrl);
+      appUrl.username = role;
+      appUrl.password = password;
+      const appSql = postgres(appUrl.toString(), {
+        max: 1,
+        prepare: false,
+        onnotice: () => undefined,
+      });
+      try {
+        await expect(
+          appSql`update audit_logs set action = 'diubah' where id = ${row.id}`,
+        ).rejects.toThrow();
+        await expect(
+          appSql`delete from audit_logs where id = ${row.id}`,
+        ).rejects.toThrow();
+        await expect(appSql`truncate audit_logs`).rejects.toThrow();
+      } finally {
+        await appSql.end({ timeout: 5 });
+      }
+    } finally {
+      await sql.unsafe(`DROP OWNED BY ${role}`);
+      await sql.unsafe(`DROP ROLE IF EXISTS ${role}`);
+    }
   });
 
   it("TC-003-07 menolak metadata sensitif dan catatan tidak lengkap", async () => {
+    const token = randomBytes(16).toString("hex");
     await expect(
       auditService.record({
         actorId: ACTOR_A,
@@ -103,7 +140,7 @@ describe("audit log", () => {
         action: "role.changed",
         resourceType: "community_member",
         resourceId: ACTOR_B,
-        metadata: { token: "CANARY_TOKEN_7F3A" },
+        metadata: { token },
       }),
     ).rejects.toThrow(/tidak boleh memuat/);
 
@@ -117,6 +154,33 @@ describe("audit log", () => {
         metadata: { body: "isi pesan rahasia" },
       }),
     ).rejects.toThrow(/tidak boleh memuat/);
+
+    await expect(
+      auditService.record({
+        actorId: ACTOR_A,
+        communityId: COMMUNITY_A,
+        action: "role.changed",
+        resourceType: "community_member",
+        resourceId: ACTOR_B,
+        metadata: {
+          from: "admin",
+          nested: {
+            url: `https://app.example.test/auth/verify?token=${token}`,
+          },
+        },
+      }),
+    ).rejects.toThrow(/tidak boleh memuat/);
+
+    await expect(
+      auditService.record({
+        actorId: ACTOR_A,
+        communityId: COMMUNITY_A,
+        action: "role.changed",
+        resourceType: "community_member",
+        resourceId: ACTOR_B,
+        metadata: ["bukan-objek"] as unknown as Record<string, unknown>,
+      }),
+    ).rejects.toThrow(/objek biasa/);
 
     await expect(
       auditService.record({
@@ -195,7 +259,7 @@ describe("audit log", () => {
           action: "role.changed",
           resourceType: "community_member",
           resourceId: ACTOR_B,
-          metadata: { token: "CANARY_TOKEN_7F3A" },
+          metadata: { token: randomBytes(16).toString("hex") },
         },
         async (tx) => {
           await tx.execute(
@@ -237,6 +301,13 @@ describe("audit log", () => {
 
 async function clearAuditLogs(sql: ReturnType<typeof postgres>): Promise<void> {
   await sql`alter table audit_logs disable trigger audit_logs_no_delete`;
-  await sql`delete from audit_logs`;
-  await sql`alter table audit_logs enable trigger audit_logs_no_delete`;
+  try {
+    await sql`delete from audit_logs`;
+  } finally {
+    await sql`alter table audit_logs enable trigger audit_logs_no_delete`;
+  }
+}
+
+function currentDb(): string {
+  return new URL(databaseUrl).pathname.replace(/^\//, "");
 }

@@ -27,7 +27,7 @@ CREATE TABLE "rate_limits" (
 CREATE INDEX "audit_logs_community_created_idx" ON "audit_logs" USING btree ("community_id","created_at");
 --> statement-breakpoint
 -- Append-only di database. Pemilik tabel pun tidak bisa UPDATE/DELETE
--- selama trigger aktif. Role aplikasi juga dicabut hak ubah/hapus.
+-- selama trigger aktif. Hak ubah/hapus dicabut dari PUBLIC.
 CREATE OR REPLACE FUNCTION audit_logs_append_only()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -53,3 +53,22 @@ FOR EACH STATEMENT
 EXECUTE FUNCTION audit_logs_append_only();
 --> statement-breakpoint
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE audit_logs FROM PUBLIC;
+--> statement-breakpoint
+-- Sebelum Supabase: tutup akses Data API. Role anon/authenticated
+-- mungkin tidak ada di Postgres lokal, jadi dicek dulu di pg_roles.
+ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE rate_limits ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+DO $$
+BEGIN
+	IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+		REVOKE ALL ON TABLE audit_logs FROM anon;
+		REVOKE ALL ON TABLE rate_limits FROM anon;
+	END IF;
+	IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+		REVOKE ALL ON TABLE audit_logs FROM authenticated;
+		REVOKE ALL ON TABLE rate_limits FROM authenticated;
+	END IF;
+END $$;
+

@@ -1,5 +1,7 @@
-import { hmacSha256Hex, normalizeEmail } from "@/lib/crypto";
-import { logger } from "@/lib/logger";
+import { isIP } from "node:net";
+import { hmacSha256Hex, normalizeEmail, readSessionPepper } from "@/lib/crypto";
+import { loadEnv } from "@/lib/env";
+import { createLogger, type Logger } from "@/lib/logger";
 import { getSql } from "@/db/client";
 
 /**
@@ -9,19 +11,54 @@ import { getSql } from "@/db/client";
  *
  * Algoritma: fixed window. Upsert atomik mencegah lost update.
  * Jika database gagal, aksi sensitif ditolak (fail-closed).
+ *
+ * Jika IP klien tidak valid, request ditolak. Semua pemanggil tanpa
+ * IP tidak digabung ke satu ember bersama.
  */
 
 type SqlClient = ReturnType<typeof getSql>;
 
 export const RATE_LIMIT_RULES = {
-  magic_link_request_email: { limit: 5, windowMs: 15 * 60_000 },
-  magic_link_request_ip: { limit: 20, windowMs: 15 * 60_000 },
-  magic_link_consume_ip: { limit: 20, windowMs: 15 * 60_000 },
-  registration_ip_event: { limit: 10, windowMs: 10 * 60_000 },
-  ticket_resend_email: { limit: 3, windowMs: 15 * 60_000 },
-  ticket_resend_ip: { limit: 10, windowMs: 15 * 60_000 },
-  demo_login_ip: { limit: 20, windowMs: 10 * 60_000 },
-  check_in_session: { limit: 120, windowMs: 60_000 },
+  magic_link_request_email: {
+    limit: 5,
+    windowMs: 15 * 60_000,
+    required: ["email"] as const,
+  },
+  magic_link_request_ip: {
+    limit: 20,
+    windowMs: 15 * 60_000,
+    required: ["ip"] as const,
+  },
+  magic_link_consume_ip: {
+    limit: 20,
+    windowMs: 15 * 60_000,
+    required: ["ip"] as const,
+  },
+  registration_ip_event: {
+    limit: 10,
+    windowMs: 10 * 60_000,
+    required: ["ip", "eventId"] as const,
+  },
+  ticket_resend_email: {
+    limit: 3,
+    windowMs: 15 * 60_000,
+    required: ["email"] as const,
+  },
+  ticket_resend_ip: {
+    limit: 10,
+    windowMs: 15 * 60_000,
+    required: ["ip"] as const,
+  },
+  demo_login_ip: {
+    limit: 20,
+    windowMs: 10 * 60_000,
+    required: ["ip"] as const,
+  },
+  check_in_session: {
+    limit: 120,
+    windowMs: 60_000,
+    required: ["sessionId"] as const,
+  },
 } as const;
 
 export type RateLimitRuleName = keyof typeof RATE_LIMIT_RULES;
@@ -47,40 +84,43 @@ export type RateLimiter = {
   ): Promise<RateLimitResult>;
 };
 
+export class RateLimitKeyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RateLimitKeyError";
+  }
+}
+
 export function createRateLimiter(
   options: {
     sql?: SqlClient;
     pepper?: string;
+    now?: () => Date;
+    logger?: Logger;
   } = {},
 ): RateLimiter {
   const sql = options.sql ?? getSql();
-  const pepper = options.pepper ?? readPepper();
+  const pepper = readSessionPepper(options.pepper ?? readPepper());
+  const log = options.logger ?? createLogger();
 
   return {
     async consume(rule, parts) {
       const config = RATE_LIMIT_RULES[rule];
-      const keyHash = hashRateLimitKey(rule, parts, pepper);
       const windowSec = Math.floor(config.windowMs / 1000);
 
+      let keyHash: string;
       try {
-        const rows = await sql<{ hit_count: number; expires_at: Date }[]>`
-          insert into rate_limits (
-            key_hash, window_started_at, hit_count, expires_at
-          )
-          values (
-            ${keyHash},
-            to_timestamp(
-              floor(extract(epoch from now()) / ${windowSec}) * ${windowSec}
-            ),
-            1,
-            to_timestamp(
-              floor(extract(epoch from now()) / ${windowSec}) * ${windowSec}
-            ) + (${windowSec} * interval '1 second')
-          )
-          on conflict (key_hash, window_started_at)
-          do update set hit_count = rate_limits.hit_count + 1
-          returning hit_count, expires_at
-        `;
+        keyHash = hashRateLimitKey(rule, parts, pepper);
+      } catch (error) {
+        log.error("rate_limit_key_invalid", { rule, error });
+        return denied(config.limit, windowSec);
+      }
+
+      try {
+        const now = options.now?.() ?? null;
+        const rows = now
+          ? await incrementWithClock(sql, keyHash, windowSec, now)
+          : await incrementWithDatabaseClock(sql, keyHash, windowSec);
 
         const hitCount = Number(rows[0]?.hit_count ?? config.limit + 1);
         const expiresAt = rows[0]?.expires_at ?? new Date();
@@ -97,16 +137,11 @@ export function createRateLimiter(
           hitCount,
         };
       } catch (error) {
-        logger.error("rate_limit_store_failed", {
+        log.error("rate_limit_store_failed", {
           rule,
           error,
         });
-        return {
-          allowed: false,
-          remaining: 0,
-          retryAfterSec: windowSec,
-          hitCount: config.limit + 1,
-        };
+        return denied(config.limit, windowSec);
       }
     },
   };
@@ -117,14 +152,39 @@ export function hashRateLimitKey(
   parts: RateLimitKeyParts,
   pepper: string,
 ): string {
-  const normalized = [
-    rule,
-    parts.email ? normalizeEmail(parts.email) : "",
-    parts.ip?.trim() ?? "",
-    parts.eventId?.trim() ?? "",
-    parts.sessionId?.trim() ?? "",
-  ].join("|");
-  return hmacSha256Hex(pepper, normalized);
+  const tuple = buildKeyTuple(rule, parts);
+  return hmacSha256Hex(readSessionPepper(pepper), JSON.stringify(tuple));
+}
+
+export function buildKeyTuple(
+  rule: RateLimitRuleName,
+  parts: RateLimitKeyParts,
+): string[] {
+  const required = RATE_LIMIT_RULES[rule].required;
+  const tuple: string[] = [rule];
+
+  for (const field of required) {
+    const raw = parts[field];
+    if (typeof raw !== "string" || raw.trim() === "") {
+      throw new RateLimitKeyError(`Field ${field} wajib untuk aturan ${rule}.`);
+    }
+
+    if (field === "email") {
+      tuple.push(normalizeEmail(raw));
+      continue;
+    }
+    if (field === "ip") {
+      const ip = normalizeIp(raw);
+      if (!ip) {
+        throw new RateLimitKeyError("Alamat IP tidak valid.");
+      }
+      tuple.push(ip);
+      continue;
+    }
+    tuple.push(raw.trim());
+  }
+
+  return tuple;
 }
 
 export function resolveClientIp(input: {
@@ -132,18 +192,24 @@ export function resolveClientIp(input: {
   forwardedFor?: string | null;
   realIp?: string | null;
   trustedProxy: boolean;
-}): string {
+  trustedHops?: number;
+}): string | null {
   if (input.trustedProxy) {
-    const forwarded = input.forwardedFor?.split(",")[0]?.trim();
-    if (forwarded) {
-      return forwarded;
+    const hops = input.trustedHops ?? 1;
+    const forwarded = parseForwardedChain(input.forwardedFor);
+    if (forwarded.length >= hops) {
+      const candidate = forwarded[forwarded.length - hops];
+      if (candidate) {
+        return candidate;
+      }
     }
-    const realIp = input.realIp?.trim();
+    const realIp = normalizeIp(input.realIp ?? "");
     if (realIp) {
       return realIp;
     }
   }
-  return input.remoteAddress?.trim() || "0.0.0.0";
+
+  return normalizeIp(input.remoteAddress ?? "");
 }
 
 export function isTrustedProxyEnabled(
@@ -152,10 +218,90 @@ export function isTrustedProxyEnabled(
   return source.TRUSTED_PROXY?.trim() === "true";
 }
 
-function readPepper(): string {
-  const secret = process.env.SESSION_SECRET?.trim();
-  if (secret && secret.length >= 32) {
-    return secret;
+export function readTrustedProxyHops(
+  source: Record<string, string | undefined> = process.env,
+): number {
+  const raw = source.TRUSTED_PROXY_HOPS?.trim();
+  const parsed = raw ? Number(raw) : 1;
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
+}
+
+function parseForwardedChain(header: string | null | undefined): string[] {
+  if (!header) {
+    return [];
   }
-  return "rate-limit-dev-pepper-not-for-production";
+  return header
+    .split(",")
+    .map((part) => normalizeIp(part))
+    .filter((part): part is string => part !== null);
+}
+
+export function normalizeIp(value: string): string | null {
+  const trimmed = value.trim().replace(/^\[|\]$/g, "");
+  if (!trimmed) {
+    return null;
+  }
+  return isIP(trimmed) ? trimmed : null;
+}
+
+function readPepper(): string {
+  return loadEnv().SESSION_SECRET;
+}
+
+function denied(limit: number, windowSec: number): RateLimitResult {
+  return {
+    allowed: false,
+    remaining: 0,
+    retryAfterSec: windowSec,
+    hitCount: limit + 1,
+  };
+}
+
+async function incrementWithDatabaseClock(
+  sql: SqlClient,
+  keyHash: string,
+  windowSec: number,
+) {
+  return sql<{ hit_count: number; expires_at: Date }[]>`
+    insert into rate_limits (
+      key_hash, window_started_at, hit_count, expires_at
+    )
+    values (
+      ${keyHash},
+      to_timestamp(
+        floor(extract(epoch from now()) / ${windowSec}) * ${windowSec}
+      ),
+      1,
+      to_timestamp(
+        floor(extract(epoch from now()) / ${windowSec}) * ${windowSec}
+      ) + (${windowSec} * interval '1 second')
+    )
+    on conflict (key_hash, window_started_at)
+    do update set hit_count = rate_limits.hit_count + 1
+    returning hit_count, expires_at
+  `;
+}
+
+async function incrementWithClock(
+  sql: SqlClient,
+  keyHash: string,
+  windowSec: number,
+  now: Date,
+) {
+  const epoch = Math.floor(now.getTime() / 1000);
+  const windowStart = Math.floor(epoch / windowSec) * windowSec;
+  return sql<{ hit_count: number; expires_at: Date }[]>`
+    insert into rate_limits (
+      key_hash, window_started_at, hit_count, expires_at
+    )
+    values (
+      ${keyHash},
+      to_timestamp(${windowStart}),
+      1,
+      to_timestamp(${windowStart + windowSec})
+    )
+    on conflict (key_hash, window_started_at)
+    do update set hit_count = rate_limits.hit_count + 1
+    returning hit_count, expires_at
+  `;
 }

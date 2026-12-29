@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createPostgresClient } from "@/db/client";
@@ -12,6 +13,17 @@ import { requireDatabaseUrl } from "../helpers/postgres-admin";
 
 const databaseUrl = requireDatabaseUrl();
 const PEPPER = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+const ADR_LIMITS = {
+  magic_link_request_email: { limit: 5, windowMs: 15 * 60_000 },
+  magic_link_request_ip: { limit: 20, windowMs: 15 * 60_000 },
+  magic_link_consume_ip: { limit: 20, windowMs: 15 * 60_000 },
+  registration_ip_event: { limit: 10, windowMs: 10 * 60_000 },
+  ticket_resend_email: { limit: 3, windowMs: 15 * 60_000 },
+  ticket_resend_ip: { limit: 10, windowMs: 15 * 60_000 },
+  demo_login_ip: { limit: 20, windowMs: 10 * 60_000 },
+  check_in_session: { limit: 120, windowMs: 60_000 },
+} as const;
 
 describe("rate limit PostgreSQL", () => {
   let sql: ReturnType<typeof postgres>;
@@ -64,7 +76,13 @@ describe("rate limit PostgreSQL", () => {
     ];
 
     for (const sample of samples) {
-      const limit = RATE_LIMIT_RULES[sample.rule].limit;
+      expect(RATE_LIMIT_RULES[sample.rule].limit).toBe(
+        ADR_LIMITS[sample.rule].limit,
+      );
+      expect(RATE_LIMIT_RULES[sample.rule].windowMs).toBe(
+        ADR_LIMITS[sample.rule].windowMs,
+      );
+      const limit = ADR_LIMITS[sample.rule].limit;
       for (let i = 0; i < limit; i += 1) {
         const result = await limiter.consume(sample.rule, sample.parts);
         expect(result.allowed).toBe(true);
@@ -73,10 +91,14 @@ describe("rate limit PostgreSQL", () => {
       expect(denied.allowed).toBe(false);
     }
 
-    const stored = await sql<{ count: string }[]>`
-      select count(*)::text as count from rate_limits
+    const windows = await sql<{ duration_sec: string }[]>`
+      select extract(epoch from (expires_at - window_started_at))::text as duration_sec
+      from rate_limits
     `;
-    expect(Number(stored[0]?.count)).toBeGreaterThan(0);
+    const durations = new Set(windows.map((row) => Number(row.duration_sec)));
+    expect(durations.has(15 * 60)).toBe(true);
+    expect(durations.has(10 * 60)).toBe(true);
+    expect(durations.has(60)).toBe(true);
   });
 
   it("TC-003-11 dan TC-003-12 berbagi batas antar instance dan request paralel", async () => {
@@ -120,7 +142,12 @@ describe("rate limit PostgreSQL", () => {
   });
 
   it("TC-003-13 restart tidak mereset penghitung; window baru mengizinkan lagi", async () => {
-    const first = createRateLimiter({ sql, pepper: PEPPER });
+    let now = new Date("2027-01-03T17:30:00.000Z");
+    const first = createRateLimiter({
+      sql,
+      pepper: PEPPER,
+      now: () => now,
+    });
     const parts = { email: "window@example.test" };
     for (let i = 0; i < 5; i += 1) {
       expect(
@@ -131,18 +158,21 @@ describe("rate limit PostgreSQL", () => {
       (await first.consume("magic_link_request_email", parts)).allowed,
     ).toBe(false);
 
-    const restarted = createRateLimiter({ sql, pepper: PEPPER });
+    const restarted = createRateLimiter({
+      sql,
+      pepper: PEPPER,
+      now: () => now,
+    });
     expect(
       (await restarted.consume("magic_link_request_email", parts)).allowed,
     ).toBe(false);
 
-    await sql`
-      update rate_limits
-      set
-        window_started_at = window_started_at - interval '16 minutes',
-        expires_at = expires_at - interval '16 minutes'
-    `;
+    now = new Date("2027-01-03T17:44:59.000Z");
+    expect(
+      (await restarted.consume("magic_link_request_email", parts)).allowed,
+    ).toBe(false);
 
+    now = new Date("2027-01-03T17:45:00.000Z");
     expect(
       (await restarted.consume("magic_link_request_email", parts)).allowed,
     ).toBe(true);
@@ -172,9 +202,11 @@ describe("rate limit PostgreSQL", () => {
 
     const first = await limiter.consume("magic_link_request_email", {
       email: " Peserta@Example.TEST ",
+      ip: "192.0.2.10",
     });
     const second = await limiter.consume("magic_link_request_email", {
       email: "peserta@example.test",
+      ip: "192.0.2.11",
     });
     expect(first.hitCount).toBe(1);
     expect(second.hitCount).toBe(2);
@@ -182,13 +214,13 @@ describe("rate limit PostgreSQL", () => {
     expect(
       hashRateLimitKey(
         "magic_link_request_email",
-        { email: " Peserta@Example.TEST " },
+        { email: " Peserta@Example.TEST ", ip: "192.0.2.10" },
         PEPPER,
       ),
     ).toBe(
       hashRateLimitKey(
         "magic_link_request_email",
-        { email: "peserta@example.test" },
+        { email: "peserta@example.test", ip: "192.0.2.11" },
         PEPPER,
       ),
     );
@@ -198,15 +230,28 @@ describe("rate limit PostgreSQL", () => {
     });
     expect(otherAction.allowed).toBe(true);
     expect(otherAction.hitCount).toBe(1);
+
+    const missing = await limiter.consume("magic_link_request_email", {});
+    expect(missing.allowed).toBe(false);
   });
 
   it("TC-003-16 menolak aksi jika database rate limit gagal", async () => {
     const lines: string[] = [];
     const failing = postgres(
-      "postgresql://platform:canary-password@127.0.0.1:1/platform_event_test",
+      "postgresql://platform:contoh-password@127.0.0.1:1/platform_event_test",
       { max: 1, prepare: false, connect_timeout: 1, onnotice: () => undefined },
     );
-    const limiter = createRateLimiter({ sql: failing, pepper: PEPPER });
+    const limiter = createRateLimiter({
+      sql: failing,
+      pepper: PEPPER,
+      logger: createLogger({
+        stream: {
+          write(chunk) {
+            lines.push(chunk);
+          },
+        },
+      }),
+    });
     try {
       const result = await limiter.consume("demo_login_ip", {
         ip: "192.0.2.10",
@@ -216,21 +261,28 @@ describe("rate limit PostgreSQL", () => {
       await failing.end({ timeout: 1 }).catch(() => undefined);
     }
 
-    const probe = createLogger({
-      stream: {
-        write(chunk) {
-          lines.push(chunk);
-        },
-      },
-    });
-    probe.error("cek", { email: "peserta.canary@example.test" });
-    expect(lines.join("")).not.toContain("peserta.canary@example.test");
+    const output = lines.join("");
+    expect(output).toContain("rate_limit_store_failed");
+    expect(output).not.toContain("contoh-password");
+    expect(output).not.toContain("192.0.2.10");
   });
 
   it("TC-003-22 tidak menyimpan email lengkap pada kunci rate limit", async () => {
-    const limiter = createRateLimiter({ sql, pepper: PEPPER });
-    const email = "peserta.canary@example.test";
+    const lines: string[] = [];
+    const email = `peserta.${randomBytes(6).toString("hex")}@example.test`;
+    const limiter = createRateLimiter({
+      sql,
+      pepper: PEPPER,
+      logger: createLogger({
+        stream: {
+          write(chunk) {
+            lines.push(chunk);
+          },
+        },
+      }),
+    });
     await limiter.consume("magic_link_request_email", { email });
+    await limiter.consume("magic_link_request_email", {});
 
     const rows = await sql<{ key_hash: string }[]>`
       select key_hash from rate_limits
@@ -238,5 +290,6 @@ describe("rate limit PostgreSQL", () => {
     expect(rows[0]?.key_hash).toBeTruthy();
     expect(rows[0]?.key_hash).not.toContain(email);
     expect(JSON.stringify(rows)).not.toContain(email);
+    expect(lines.join("")).not.toContain(email);
   });
 });

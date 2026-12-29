@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
+import { resetEnvCache } from "@/lib/env";
 import { proxy } from "@/proxy";
+import { validEnv } from "../helpers/env-fixture";
 import {
   withRouteHandlerOriginGuard,
   withServerActionOriginGuard,
@@ -10,9 +12,16 @@ import {
 const APP = "https://app.example.test";
 
 describe("wrapper Origin pada proxy, Route Handler, dan Server Action", () => {
-  it("TC-003-20 proxy dan wrapper menolak mutasi cookie lintas Origin", async () => {
-    process.env.APP_BASE_URL = APP;
+  beforeEach(() => {
+    Object.assign(process.env, validEnv({ APP_BASE_URL: APP }));
+    resetEnvCache();
+  });
 
+  afterEach(() => {
+    resetEnvCache();
+  });
+
+  it("TC-003-20 proxy dan wrapper menolak mutasi cookie lintas Origin", async () => {
     const denied = proxy(
       new NextRequest("https://app.example.test/dashboard", {
         method: "POST",
@@ -65,5 +74,26 @@ describe("wrapper Origin pada proxy, Route Handler, dan Server Action", () => {
         async () => "jalan",
       ),
     ).rejects.toThrow(/ditolak/);
+  });
+
+  it("TC-003-21 proxy tidak memblokir webhook tanpa cookie", () => {
+    const webhook = proxy(
+      new NextRequest("https://app.example.test/api/webhooks/payments", {
+        method: "POST",
+        headers: { host: "app.example.test" },
+      }),
+    );
+    expect(webhook.status).toBe(200);
+
+    const webhookWithCookie = proxy(
+      new NextRequest("https://app.example.test/api/webhooks/payments", {
+        method: "POST",
+        headers: {
+          cookie: "session=abc",
+          host: "app.example.test",
+        },
+      }),
+    );
+    expect(webhookWithCookie.status).toBe(403);
   });
 });

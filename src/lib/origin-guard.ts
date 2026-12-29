@@ -92,11 +92,11 @@ export function forbiddenOriginResponse(): Response {
   return Response.json({ error: "Permintaan ditolak." }, { status: 403 });
 }
 
-export function withRouteHandlerOriginGuard(
-  handler: (request: Request) => Promise<Response> | Response,
+export function withRouteHandlerOriginGuard<TArgs extends unknown[]>(
+  handler: (request: Request, ...args: TArgs) => Promise<Response> | Response,
   options: { allowedOrigin: string; isWebhook?: boolean },
-): (request: Request) => Promise<Response> {
-  return async (request) => {
+): (request: Request, ...args: TArgs) => Promise<Response> {
+  return async (request, ...args) => {
     const result = checkCookieMutationOrigin({
       method: request.method,
       headers: request.headers,
@@ -106,7 +106,7 @@ export function withRouteHandlerOriginGuard(
     if (!result.ok) {
       return forbiddenOriginResponse();
     }
-    return handler(request);
+    return handler(request, ...args);
   };
 }
 

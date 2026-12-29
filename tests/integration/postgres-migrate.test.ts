@@ -405,6 +405,7 @@ describe("pilihan URL dan kegagalan migration", () => {
       const output = `${failed.stdout}${failed.stderr}`;
       expect(failed.status).not.toBe(0);
       expect(output).toContain("Migration gagal");
+      expect(output).toContain("password authentication failed");
       expect(output).not.toContain("CONNECT_TIMEOUT");
       expect(output).not.toContain(dummyPassword);
       expect(output).not.toContain(dummyUrl);

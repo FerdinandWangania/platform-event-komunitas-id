@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { withTransaction } from "@/db/tx";
 import {
+  isSensitiveFieldName,
+  redactValue,
+  textContainsSensitiveData,
+} from "@/lib/redact";
+import {
   auditRepository,
   type AuditExecutor,
   type AuditRow,
@@ -14,10 +19,10 @@ import {
  * Service hanya menambah dan membaca. Tidak ada update atau delete.
  */
 
-const SENSITIVE_METADATA_KEY =
-  /token|password|secret|signature|credential|cookie|authorization|magic|body|message|email|phone|telepon/i;
-
-const EMAIL_IN_TEXT = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+const METADATA_ALLOWLIST: Record<string, readonly string[]> = {
+  "role.changed": ["from", "to"],
+  "ticket.resent": ["channel"],
+};
 
 const auditInputSchema = z.object({
   actorId: z.uuid().nullable(),
@@ -25,7 +30,7 @@ const auditInputSchema = z.object({
   action: z.string().trim().min(1),
   resourceType: z.string().trim().min(1),
   resourceId: z.string().trim().min(1),
-  metadata: z.record(z.string(), z.unknown()).optional(),
+  metadata: z.unknown().optional(),
 });
 
 export type AuditRecordInput = z.input<typeof auditInputSchema>;
@@ -51,8 +56,10 @@ export const auditService = {
       );
     }
 
-    const metadata = parsed.data.metadata ?? {};
-    assertSafeMetadata(metadata);
+    const metadata = normalizeMetadata(
+      parsed.data.action,
+      parsed.data.metadata,
+    );
 
     return auditRepository.insert(
       {
@@ -91,41 +98,60 @@ export const auditService = {
   },
 };
 
-function assertSafeMetadata(value: unknown, path = "metadata"): void {
+function normalizeMetadata(
+  action: string,
+  metadata: unknown,
+): Record<string, unknown> {
+  if (metadata === undefined) {
+    return {};
+  }
+  if (!isPlainObject(metadata)) {
+    throw new AuditValidationError("Metadata audit harus berupa objek biasa.");
+  }
+
+  const allowed = METADATA_ALLOWLIST[action] ?? [];
+  for (const key of Object.keys(metadata)) {
+    if (!allowed.includes(key) || isSensitiveFieldName(key)) {
+      throw new AuditValidationError(
+        "Metadata audit tidak boleh memuat token, kredensial, atau isi pesan.",
+      );
+    }
+    assertSafeMetadataValue(metadata[key]);
+  }
+  return metadata;
+}
+
+function assertSafeMetadataValue(value: unknown): void {
   if (value === null || value === undefined) {
     return;
   }
-
   if (typeof value === "string") {
-    if (EMAIL_IN_TEXT.test(value) || looksLikeSecret(value)) {
+    if (textContainsSensitiveData(value)) {
       throw new AuditValidationError(
         "Metadata audit tidak boleh memuat token, kredensial, atau isi pesan.",
       );
     }
     return;
   }
-
-  if (Array.isArray(value)) {
-    value.forEach((item, index) =>
-      assertSafeMetadata(item, `${path}[${index}]`),
-    );
+  if (typeof value === "number" || typeof value === "boolean") {
     return;
   }
+  if (!isPlainObject(value) && !Array.isArray(value)) {
+    throw new AuditValidationError("Metadata audit harus berupa objek biasa.");
+  }
 
-  if (typeof value === "object") {
-    for (const [key, nested] of Object.entries(value)) {
-      if (SENSITIVE_METADATA_KEY.test(key)) {
-        throw new AuditValidationError(
-          "Metadata audit tidak boleh memuat token, kredensial, atau isi pesan.",
-        );
-      }
-      assertSafeMetadata(nested, `${path}.${key}`);
-    }
+  const redacted = redactValue(value);
+  if (JSON.stringify(redacted) !== JSON.stringify(value)) {
+    throw new AuditValidationError(
+      "Metadata audit tidak boleh memuat token, kredensial, atau isi pesan.",
+    );
   }
 }
 
-function looksLikeSecret(value: string): boolean {
-  return (
-    /bearer\s+/i.test(value) || /CANARY_(TOKEN|SIGNATURE|COOKIE)/i.test(value)
-  );
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }

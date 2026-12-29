@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkCookieMutationOrigin,
   headersFromRecord,
+  isWebhookPath,
   withRouteHandlerOriginGuard,
   withServerActionOriginGuard,
 } from "@/lib/origin-guard";
@@ -96,7 +97,10 @@ describe("pemeriksaan Origin mutasi cookie", () => {
     ).toBe(false);
   });
 
-  it("TC-003-21 tidak memblokir webhook tanpa cookie hanya karena Origin kosong", () => {
+  it("TC-003-21 mengenali path webhook dan tidak memblokir webhook tanpa cookie", () => {
+    expect(isWebhookPath("/api/webhooks/payments")).toBe(true);
+    expect(isWebhookPath("/api/webhooks/whatsapp")).toBe(true);
+    expect(isWebhookPath("/api/auth/magic-link")).toBe(false);
     expect(check("POST", { host: "app.example.test" }, true).ok).toBe(true);
     expect(
       check("POST", { cookie: "session=abc", host: "app.example.test" }, true)
@@ -124,6 +128,29 @@ describe("pemeriksaan Origin mutasi cookie", () => {
       ),
     ).resolves.toBe("jalan");
   });
+
+  it("wrapper Route Handler meneruskan context rute dinamis", async () => {
+    const handler = withRouteHandlerOriginGuard(
+      async (
+        _request: Request,
+        context: { params: Promise<{ id: string }> },
+      ) => {
+        const params = await context.params;
+        return Response.json({ id: params.id });
+      },
+      { allowedOrigin: APP },
+    );
+
+    const response = await handler(
+      new Request("https://app.example.test/api/events/evt_1", {
+        method: "POST",
+        headers: { cookie: "session=abc", origin: APP },
+      }),
+      { params: Promise.resolve({ id: "evt_1" }) },
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ id: "evt_1" });
+  });
 });
 
 describe("alamat IP klien", () => {
@@ -139,11 +166,36 @@ describe("alamat IP klien", () => {
 
     expect(
       resolveClientIp({
-        remoteAddress: "192.0.2.10",
+        remoteAddress: "10.0.0.1",
         forwardedFor: "198.51.100.9, 192.0.2.10",
         trustedProxy: true,
+        trustedHops: 1,
       }),
-    ).toBe("198.51.100.9");
+    ).toBe("192.0.2.10");
+
+    expect(
+      resolveClientIp({
+        remoteAddress: "10.0.0.1",
+        forwardedFor: "bukan-ip, 192.0.2.10",
+        trustedProxy: true,
+        trustedHops: 1,
+      }),
+    ).toBe("192.0.2.10");
+
+    expect(
+      resolveClientIp({
+        remoteAddress: "tidak-valid",
+        forwardedFor: "juga-tidak-valid",
+        trustedProxy: false,
+      }),
+    ).toBeNull();
+
+    expect(
+      resolveClientIp({
+        remoteAddress: "2001:db8::10",
+        trustedProxy: false,
+      }),
+    ).toBe("2001:db8::10");
 
     expect(isTrustedProxyEnabled({ TRUSTED_PROXY: "true" })).toBe(true);
     expect(isTrustedProxyEnabled({})).toBe(false);
