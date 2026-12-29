@@ -78,6 +78,33 @@ CI GitHub Actions menjalankan install dari lockfile, lint, typecheck, test, peme
 | `.github/workflows/` | Workflow CI.                                                                                                                                                                                                                |
 | `.env.example`       | Contoh variabel environment tanpa secret.                                                                                                                                                                                   |
 | `.nvmrc`             | Versi Node.js yang dipakai pengembangan dan CI.                                                                                                                                                                             |
+| `graphify-out/`      | Knowledge graph Graphify dari kode proyek: `graph.json`, `GRAPH_REPORT.md`, dan `graph.html`.                                                                                                                               |
+| `.graphifyignore`    | Aturan file yang dilewati Graphify saat membangun graph.                                                                                                                                                                    |
+
+## Graphify
+
+Graphify memetakan kode repository ini menjadi knowledge graph yang bisa
+dibaca manusia dan di-query. Hasilnya disimpan di folder `graphify-out/`:
+
+- [`graphify-out/graph.json`](graphify-out/graph.json) — graph lengkap (node dan edge).
+- [`graphify-out/GRAPH_REPORT.md`](graphify-out/GRAPH_REPORT.md) — ringkasan komunitas, god node, dan pertanyaan yang disarankan.
+- [`graphify-out/graph.html`](graphify-out/graph.html) — tampilan interaktif; buka file ini di browser.
+
+Graph saat ini dibangun dari kode saja (AST lokal, tanpa model bahasa).
+Dokumen di `docs/` belum masuk graph karena ekstraksi semantik membutuhkan
+kunci API atau model lokal. Cache dan file khusus mesin tidak di-commit.
+
+Untuk membuat ulang graph dari akar repository:
+
+```bash
+python3 -m pip install graphifyy
+GRAPHIFY_BACKEND=none graphify extract . --code-only
+GRAPHIFY_BACKEND=none graphify cluster-only . --no-label
+```
+
+Paket PyPI-nya bernama `graphifyy` (dua huruf y). Perintah yang terpasang
+adalah `graphify`. Setelah kode berubah, jalankan dua perintah `graphify` di
+atas lagi, lalu commit perubahan di `graphify-out/`.
 
 ## Lisensi
 
