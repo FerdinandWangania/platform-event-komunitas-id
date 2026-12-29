@@ -164,6 +164,20 @@ describe("logger terstruktur", () => {
     expect(Date.now() - started).toBeLessThan(200);
   });
 
+  it("rahasia yang memotong batas 4000 tetap diredaksi sebelum dipotong", () => {
+    const email = `user.${secret()}@example.test`;
+    const token = secret();
+    const emailText = `${"x".repeat(3990)} ${email} ekor`;
+    const jsonText = `${"y".repeat(3990)} {"token":"${token}"}`;
+
+    const redactedEmail = redactText(emailText);
+    const redactedJson = redactText(jsonText);
+    expect(redactedEmail).not.toContain(email);
+    expect(redactedEmail).not.toContain(email.slice(0, 8));
+    expect(redactedJson).not.toContain(token);
+    expect(redactedJson).not.toContain(token.slice(0, 8));
+  });
+
   it("JSON yang didahului teks tetap dipindai", () => {
     const token = secret();
     const text = redactText(`provider gagal {"token":"${token}"}`);

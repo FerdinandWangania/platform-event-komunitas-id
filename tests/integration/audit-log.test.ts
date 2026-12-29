@@ -182,6 +182,18 @@ describe("audit log", () => {
       }),
     ).rejects.toThrow(/objek biasa/);
 
+    const longSafe = `catatan ${"aman ".repeat(900)}`;
+    expect(longSafe.length).toBeGreaterThan(4000);
+    const accepted = await auditService.record({
+      actorId: ACTOR_A,
+      communityId: COMMUNITY_A,
+      action: "role.changed",
+      resourceType: "community_member",
+      resourceId: ACTOR_B,
+      metadata: { from: longSafe, to: "finance" },
+    });
+    expect(accepted.metadata.from).toBe(longSafe);
+
     await expect(
       auditService.record({
         actorId: ACTOR_A,

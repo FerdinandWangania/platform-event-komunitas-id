@@ -140,7 +140,7 @@ function assertSafeMetadataValue(value: unknown): void {
     throw new AuditValidationError("Metadata audit harus berupa objek biasa.");
   }
 
-  const redacted = redactValue(value);
+  const redacted = redactValue(value, { truncate: false });
   if (JSON.stringify(redacted) !== JSON.stringify(value)) {
     throw new AuditValidationError(
       "Metadata audit tidak boleh memuat token, kredensial, atau isi pesan.",

@@ -282,7 +282,6 @@ describe("rate limit PostgreSQL", () => {
       }),
     });
     await limiter.consume("magic_link_request_email", { email });
-    await limiter.consume("magic_link_request_email", {});
 
     const rows = await sql<{ key_hash: string }[]>`
       select key_hash from rate_limits
@@ -290,9 +289,33 @@ describe("rate limit PostgreSQL", () => {
     expect(rows[0]?.key_hash).toBeTruthy();
     expect(rows[0]?.key_hash).not.toContain(email);
     expect(JSON.stringify(rows)).not.toContain(email);
+
+    const failing = postgres(
+      "postgresql://platform:contoh-password@127.0.0.1:1/platform_event_test",
+      { max: 1, prepare: false, connect_timeout: 1, onnotice: () => undefined },
+    );
+    const failingLimiter = createRateLimiter({
+      sql: failing,
+      pepper: PEPPER,
+      logger: createLogger({
+        stream: {
+          write(chunk) {
+            lines.push(chunk);
+          },
+        },
+      }),
+    });
+    try {
+      const denied = await failingLimiter.consume("magic_link_request_email", {
+        email,
+      });
+      expect(denied.allowed).toBe(false);
+    } finally {
+      await failing.end({ timeout: 1 }).catch(() => undefined);
+    }
+
     const output = lines.join("");
-    expect(output).toContain("rate_limit_consume");
-    expect(output).toContain("email_hash");
+    expect(output).toContain("rate_limit_store_failed");
     expect(output).not.toContain(email);
   });
 });

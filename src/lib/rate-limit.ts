@@ -127,11 +127,9 @@ export function createRateLimiter(
         const hitCount = Number(rows[0]?.hit_count ?? config.limit + 1);
         const expiresAt = rows[0]?.expires_at ?? new Date();
         const allowed = hitCount <= config.limit;
-        log.info("rate_limit_consume", {
-          rule,
-          ...(parts.email ? { email: parts.email } : {}),
-          allowed,
-        });
+        if (!allowed) {
+          log.warn("rate_limit_blocked", { rule });
+        }
         const retryAfterSec = Math.max(
           1,
           Math.ceil((expiresAt.getTime() - Date.now()) / 1000),

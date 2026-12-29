@@ -98,18 +98,22 @@ export function isEmailFieldName(name: string): boolean {
 }
 
 export function textContainsSensitiveData(text: string): boolean {
-  return redactText(text) !== text;
+  return redactSensitiveText(text) !== text;
 }
 
-export function redactValue(value: unknown): unknown {
-  return redactUnknown(value, [], 0);
+export function redactValue(
+  value: unknown,
+  options: { truncate?: boolean } = {},
+): unknown {
+  return redactUnknown(value, [], 0, options.truncate !== false);
 }
 
 export function redactText(text: string): string {
-  let output =
-    text.length > MAX_TEXT_LENGTH
-      ? `${text.slice(0, MAX_TEXT_LENGTH)}${TRUNCATED_MARK}`
-      : text;
+  return truncateLoggedText(redactSensitiveText(text));
+}
+
+function redactSensitiveText(text: string): string {
+  let output = text;
   output = redactEmbeddedJson(output);
   output = output.replace(PG_URL_IN_TEXT, "[url disembunyikan]");
   output = output.replace(URL_IN_TEXT, (url) => stripUrlQuery(url));
@@ -123,17 +127,35 @@ export function redactText(text: string): string {
   return output;
 }
 
+function truncateLoggedText(text: string): string {
+  if (text.length <= MAX_TEXT_LENGTH) {
+    return text;
+  }
+
+  let cut = text.slice(0, MAX_TEXT_LENGTH);
+  const boundary = Math.max(
+    cut.lastIndexOf(" "),
+    cut.lastIndexOf("\n"),
+    cut.lastIndexOf("\t"),
+  );
+  if (boundary > 0) {
+    cut = cut.slice(0, boundary);
+  }
+  return `${cut}${TRUNCATED_MARK}`;
+}
+
 function redactUnknown(
   value: unknown,
   ancestors: object[],
   depth: number,
+  truncate: boolean,
 ): unknown {
   if (value === null || value === undefined) {
     return value;
   }
 
   if (typeof value === "string") {
-    return redactText(value);
+    return truncate ? redactText(value) : redactSensitiveText(value);
   }
 
   if (typeof value === "number" || typeof value === "boolean") {
@@ -163,11 +185,13 @@ function redactUnknown(
   const nextAncestors = [...ancestors, value];
 
   if (value instanceof Error) {
-    return redactError(value, nextAncestors, depth + 1);
+    return redactError(value, nextAncestors, depth + 1, truncate);
   }
 
   if (Array.isArray(value)) {
-    return value.map((item) => redactUnknown(item, nextAncestors, depth + 1));
+    return value.map((item) =>
+      redactUnknown(item, nextAncestors, depth + 1, truncate),
+    );
   }
 
   const output: Record<string, unknown> = {};
@@ -188,7 +212,7 @@ function redactUnknown(
       output[key] = REDACTED;
       continue;
     }
-    output[key] = redactUnknown(nested, nextAncestors, depth + 1);
+    output[key] = redactUnknown(nested, nextAncestors, depth + 1, truncate);
   }
   return output;
 }
@@ -197,18 +221,20 @@ function redactError(
   error: Error,
   ancestors: object[],
   depth: number,
+  truncate: boolean,
 ): Record<string, unknown> {
+  const redact = truncate ? redactText : redactSensitiveText;
   const output: Record<string, unknown> = {
     name: safeRead(() => error.name, "Error"),
-    message: redactText(safeRead(() => error.message, "")),
+    message: redact(safeRead(() => error.message, "")),
   };
   const stack = safeRead(() => error.stack, undefined);
   if (stack) {
-    output.stack = redactText(stack);
+    output.stack = redact(stack);
   }
   const cause = safeRead(() => error.cause, undefined);
   if (cause !== undefined) {
-    output.cause = redactUnknown(cause, ancestors, depth);
+    output.cause = redactUnknown(cause, ancestors, depth, truncate);
   }
   return output;
 }
@@ -217,7 +243,7 @@ function redactEmbeddedJson(text: string): string {
   return text.replace(EMBEDDED_JSON, (candidate) => {
     try {
       const parsed = JSON.parse(candidate) as unknown;
-      return JSON.stringify(redactUnknown(parsed, [], 0));
+      return JSON.stringify(redactUnknown(parsed, [], 0, false));
     } catch {
       return candidate;
     }
