@@ -117,14 +117,21 @@ export function createRateLimiter(
       }
 
       try {
-        const now = options.now?.() ?? null;
-        const rows = now
-          ? await incrementWithClock(sql, keyHash, windowSec, now)
-          : await incrementWithDatabaseClock(sql, keyHash, windowSec);
+        const rows = await incrementWindow(
+          sql,
+          keyHash,
+          windowSec,
+          options.now?.() ?? null,
+        );
 
         const hitCount = Number(rows[0]?.hit_count ?? config.limit + 1);
         const expiresAt = rows[0]?.expires_at ?? new Date();
         const allowed = hitCount <= config.limit;
+        log.info("rate_limit_consume", {
+          rule,
+          ...(parts.email ? { email: parts.email } : {}),
+          allowed,
+        });
         const retryAfterSec = Math.max(
           1,
           Math.ceil((expiresAt.getTime() - Date.now()) / 1000),
@@ -196,12 +203,14 @@ export function resolveClientIp(input: {
 }): string | null {
   if (input.trustedProxy) {
     const hops = input.trustedHops ?? 1;
-    const forwarded = parseForwardedChain(input.forwardedFor);
+    const forwarded = splitForwardedHeader(input.forwardedFor);
     if (forwarded.length >= hops) {
-      const candidate = forwarded[forwarded.length - hops];
+      const selected = forwarded[forwarded.length - hops];
+      const candidate = selected ? normalizeIp(selected) : null;
       if (candidate) {
         return candidate;
       }
+      return null;
     }
     const realIp = normalizeIp(input.realIp ?? "");
     if (realIp) {
@@ -226,14 +235,11 @@ export function readTrustedProxyHops(
   return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
 }
 
-function parseForwardedChain(header: string | null | undefined): string[] {
+function splitForwardedHeader(header: string | null | undefined): string[] {
   if (!header) {
     return [];
   }
-  return header
-    .split(",")
-    .map((part) => normalizeIp(part))
-    .filter((part): part is string => part !== null);
+  return header.split(",").map((part) => part.trim());
 }
 
 export function normalizeIp(value: string): string | null {
@@ -257,10 +263,11 @@ function denied(limit: number, windowSec: number): RateLimitResult {
   };
 }
 
-async function incrementWithDatabaseClock(
+async function incrementWindow(
   sql: SqlClient,
   keyHash: string,
   windowSec: number,
+  now: Date | null,
 ) {
   return sql<{ hit_count: number; expires_at: Date }[]>`
     insert into rate_limits (
@@ -269,36 +276,12 @@ async function incrementWithDatabaseClock(
     values (
       ${keyHash},
       to_timestamp(
-        floor(extract(epoch from now()) / ${windowSec}) * ${windowSec}
+        floor(extract(epoch from coalesce(${now}, now())) / ${windowSec}) * ${windowSec}
       ),
       1,
       to_timestamp(
-        floor(extract(epoch from now()) / ${windowSec}) * ${windowSec}
+        floor(extract(epoch from coalesce(${now}, now())) / ${windowSec}) * ${windowSec}
       ) + (${windowSec} * interval '1 second')
-    )
-    on conflict (key_hash, window_started_at)
-    do update set hit_count = rate_limits.hit_count + 1
-    returning hit_count, expires_at
-  `;
-}
-
-async function incrementWithClock(
-  sql: SqlClient,
-  keyHash: string,
-  windowSec: number,
-  now: Date,
-) {
-  const epoch = Math.floor(now.getTime() / 1000);
-  const windowStart = Math.floor(epoch / windowSec) * windowSec;
-  return sql<{ hit_count: number; expires_at: Date }[]>`
-    insert into rate_limits (
-      key_hash, window_started_at, hit_count, expires_at
-    )
-    values (
-      ${keyHash},
-      to_timestamp(${windowStart}),
-      1,
-      to_timestamp(${windowStart + windowSec})
     )
     on conflict (key_hash, window_started_at)
     do update set hit_count = rate_limits.hit_count + 1

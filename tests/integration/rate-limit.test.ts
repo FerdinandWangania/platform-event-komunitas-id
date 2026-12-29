@@ -290,6 +290,9 @@ describe("rate limit PostgreSQL", () => {
     expect(rows[0]?.key_hash).toBeTruthy();
     expect(rows[0]?.key_hash).not.toContain(email);
     expect(JSON.stringify(rows)).not.toContain(email);
-    expect(lines.join("")).not.toContain(email);
+    const output = lines.join("");
+    expect(output).toContain("rate_limit_consume");
+    expect(output).toContain("email_hash");
+    expect(output).not.toContain(email);
   });
 });

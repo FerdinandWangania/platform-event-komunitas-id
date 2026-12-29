@@ -1,7 +1,8 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resetEnvCache } from "@/lib/env";
 import { createLogger } from "@/lib/logger";
+import { isSensitiveFieldName, redactText } from "@/lib/redact";
 import { validEnv } from "../helpers/env-fixture";
 
 function secret(): string {
@@ -76,9 +77,20 @@ describe("logger terstruktur", () => {
     logger.debug("request masuk", {
       email,
       ticketToken,
+      APIKey: apiKey,
+      APIToken: ticketToken,
+      tokens: ticketToken,
+      passwords: apiKey,
       "x-api-key": apiKey,
       magic_link: magic,
       href: magic,
+      tokenCount: 3,
+      ticketType: "reguler",
+      ticket_type_id: "tt_1",
+      statusCode: 200,
+      errorCode: "none",
+      eventName: "Konser Komunitas",
+      fileName: "poster.png",
       signature,
       cookie,
       authorization: `Bearer ${ticketToken}`,
@@ -107,16 +119,69 @@ describe("logger terstruktur", () => {
     expect(text).toContain("11111111-1111-4111-8111-111111111111");
     expect(text).toContain("https://app.example.test/auth/verify");
     expect(text).not.toContain("?token=");
+    expect(text).toContain('"tokenCount":3');
+    expect(text).toContain("reguler");
+    expect(text).toContain("tt_1");
+    expect(text).toContain("Konser Komunitas");
+    expect(text).toContain("poster.png");
+    expect(isSensitiveFieldName("ticketToken")).toBe(true);
+    expect(isSensitiveFieldName("APIKey")).toBe(true);
+    expect(isSensitiveFieldName("tokenCount")).toBe(false);
+    expect(isSensitiveFieldName("ticketType")).toBe(false);
+    expect(isSensitiveFieldName("statusCode")).toBe(false);
+  });
+
+  it("telepon Indonesia diredaksi tanpa merusak UUID atau angka panjang", () => {
+    const phones = [
+      "081234567890",
+      "+6281234567890",
+      "+62 812-3456-7890",
+      "0812-3456-7890",
+    ];
+    for (const phone of phones) {
+      expect(redactText(`hubungi ${phone} sekarang`)).toContain(
+        "[telepon disembunyikan]",
+      );
+      expect(redactText(`hubungi ${phone} sekarang`)).not.toContain(phone);
+    }
+
+    expect(redactText("nomor 10812345678901 tetap")).toContain(
+      "10812345678901",
+    );
+
+    for (let i = 0; i < 500; i += 1) {
+      const id = randomUUID();
+      expect(redactText(id)).toBe(id);
+    }
+  });
+
+  it("email pada teks panjang tanpa @ selesai dalam batas waktu longgar", () => {
+    const long = "a".repeat(20_000);
+    const started = Date.now();
+    const redacted = redactText(long);
+    expect(redacted.startsWith("a".repeat(4000))).toBe(true);
+    expect(redacted).toContain("[dipotong]");
+    expect(Date.now() - started).toBeLessThan(200);
+  });
+
+  it("JSON yang didahului teks tetap dipindai", () => {
+    const token = secret();
+    const text = redactText(`provider gagal {"token":"${token}"}`);
+    expect(text).not.toContain(token);
+    expect(text).toContain("provider gagal");
   });
 
   it("TC-003-03 meredaksi error bersarang dan tidak crash pada objek circular", () => {
     const { logger, output } = memoryLogger("debug");
     const token = secret();
+    const stackSecret = secret();
+    const childSecret = secret();
     const email = `user.${secret()}@example.test`;
     const signature = secret();
     const cookie = secret();
     const cause = new Error(`provider gagal token=${token}`);
     const error = new Error(`database ${email}`, { cause });
+    error.stack = `Error: database gagal\n    at verify (token=${stackSecret})`;
     const shared = { community_id: "11111111-1111-4111-8111-111111111111" };
     const circular: Record<string, unknown> = {
       nested: { signature },
@@ -137,7 +202,10 @@ describe("logger terstruktur", () => {
       deep = { child: deep };
     }
 
-    const child = logger.child({ request_id: "req_child" });
+    const child = logger.child({
+      request_id: "req_child",
+      ticketToken: childSecret,
+    });
     expect(() =>
       child.error("gagal", {
         error,
@@ -149,6 +217,8 @@ describe("logger terstruktur", () => {
 
     const text = output();
     expect(text).not.toContain(token);
+    expect(text).not.toContain(stackSecret);
+    expect(text).not.toContain(childSecret);
     expect(text).not.toContain(email);
     expect(text).not.toContain(signature);
     expect(text).not.toContain(cookie);

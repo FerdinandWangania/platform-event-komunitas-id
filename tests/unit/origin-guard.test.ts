@@ -184,6 +184,15 @@ describe("alamat IP klien", () => {
 
     expect(
       resolveClientIp({
+        remoteAddress: "10.0.0.1",
+        forwardedFor: "192.0.2.10, bukan-ip",
+        trustedProxy: true,
+        trustedHops: 1,
+      }),
+    ).toBeNull();
+
+    expect(
+      resolveClientIp({
         remoteAddress: "tidak-valid",
         forwardedFor: "juga-tidak-valid",
         trustedProxy: false,

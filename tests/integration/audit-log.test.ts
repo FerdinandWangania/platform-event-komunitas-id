@@ -163,10 +163,10 @@ describe("audit log", () => {
         resourceType: "community_member",
         resourceId: ACTOR_B,
         metadata: {
-          from: "admin",
-          nested: {
+          from: {
             url: `https://app.example.test/auth/verify?token=${token}`,
           },
+          to: "finance",
         },
       }),
     ).rejects.toThrow(/tidak boleh memuat/);
