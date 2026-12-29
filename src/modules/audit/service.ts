@@ -24,14 +24,22 @@ const METADATA_ALLOWLIST: Record<string, readonly string[]> = {
   "ticket.resent": ["channel"],
 };
 
-const auditInputSchema = z.object({
-  actorId: z.uuid().nullable(),
-  communityId: z.uuid().nullable(),
-  action: z.string().trim().min(1),
-  resourceType: z.string().trim().min(1),
-  resourceId: z.string().trim().min(1),
-  metadata: z.unknown().optional(),
-});
+const ROLE_OR_PATH = /^(?:[a-z0-9_-]{1,32}|\/[A-Za-z0-9._~!$&'()*+,;=:@\/-]*)$/;
+const CHANNELS = new Set(["email", "whatsapp", "sms"]);
+const MAX_METADATA_DEPTH = 4;
+const MAX_METADATA_KEYS = 20;
+const MAX_METADATA_BYTES = 8000;
+
+const auditInputSchema = z
+  .object({
+    actorId: z.uuid().nullable(),
+    communityId: z.uuid().nullable(),
+    action: z.string().trim().min(1),
+    resourceType: z.string().trim().min(1),
+    resourceId: z.string().trim().min(1),
+    metadata: z.unknown().optional(),
+  })
+  .strict();
 
 export type AuditRecordInput = z.input<typeof auditInputSchema>;
 
@@ -49,6 +57,16 @@ export const auditService = {
     input: AuditRecordInput,
     executor?: AuditExecutor,
   ): Promise<AuditRow> {
+    if (
+      input &&
+      typeof input === "object" &&
+      ("created_at" in input || "createdAt" in input)
+    ) {
+      throw new AuditValidationError(
+        "Catatan audit tidak boleh mengisi created_at.",
+      );
+    }
+
     const parsed = auditInputSchema.safeParse(input);
     if (!parsed.success) {
       throw new AuditValidationError(
@@ -109,6 +127,8 @@ function normalizeMetadata(
     throw new AuditValidationError("Metadata audit harus berupa objek biasa.");
   }
 
+  assertMetadataShape(metadata, [], 0);
+
   const allowed = METADATA_ALLOWLIST[action] ?? [];
   for (const key of Object.keys(metadata)) {
     if (!allowed.includes(key) || isSensitiveFieldName(key)) {
@@ -117,8 +137,105 @@ function normalizeMetadata(
       );
     }
     assertSafeMetadataValue(metadata[key]);
+    assertFieldFormat(key, metadata[key]);
   }
   return metadata;
+}
+
+function assertFieldFormat(key: string, value: unknown): void {
+  if (key === "channel") {
+    if (typeof value !== "string" || !CHANNELS.has(value)) {
+      throw new AuditValidationError(
+        "Metadata audit tidak boleh memuat token, kredensial, atau isi pesan.",
+      );
+    }
+    return;
+  }
+
+  if (key === "from" || key === "to") {
+    if (typeof value === "string") {
+      if (!isSafeRoleOrPath(value)) {
+        throw new AuditValidationError(
+          "Metadata audit tidak boleh memuat token, kredensial, atau isi pesan.",
+        );
+      }
+      return;
+    }
+    if (isPlainObject(value)) {
+      return;
+    }
+    throw new AuditValidationError(
+      "Metadata audit tidak boleh memuat token, kredensial, atau isi pesan.",
+    );
+  }
+}
+
+function isSafeRoleOrPath(value: string): boolean {
+  if (value.length > 200 && !value.startsWith("/")) {
+    return false;
+  }
+  if (value.includes("?") || value.includes("@") || value.includes("://")) {
+    try {
+      const url = new URL(value, "https://app.example.test");
+      if (url.username || url.password || url.search || url.hash) {
+        return false;
+      }
+      return url.pathname.startsWith("/");
+    } catch {
+      return false;
+    }
+  }
+  return ROLE_OR_PATH.test(value) || value.startsWith("/");
+}
+
+function assertMetadataShape(
+  value: unknown,
+  ancestors: object[],
+  depth: number,
+): void {
+  if (depth > MAX_METADATA_DEPTH) {
+    throw new AuditValidationError("Metadata audit terlalu dalam.");
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  if (ancestors.includes(value)) {
+    throw new AuditValidationError("Metadata audit tidak boleh circular.");
+  }
+
+  const next = [...ancestors, value];
+  if (Array.isArray(value)) {
+    if (value.length > MAX_METADATA_KEYS) {
+      throw new AuditValidationError("Metadata audit terlalu besar.");
+    }
+    for (const item of value) {
+      assertMetadataShape(item, next, depth + 1);
+    }
+    return;
+  }
+
+  const keys = Object.keys(value);
+  if (keys.length > MAX_METADATA_KEYS) {
+    throw new AuditValidationError("Metadata audit terlalu besar.");
+  }
+  for (const key of keys) {
+    assertMetadataShape(
+      (value as Record<string, unknown>)[key],
+      next,
+      depth + 1,
+    );
+  }
+
+  try {
+    if (JSON.stringify(value).length > MAX_METADATA_BYTES) {
+      throw new AuditValidationError("Metadata audit terlalu besar.");
+    }
+  } catch (error) {
+    if (error instanceof AuditValidationError) {
+      throw error;
+    }
+    throw new AuditValidationError("Metadata audit tidak boleh circular.");
+  }
 }
 
 function assertSafeMetadataValue(value: unknown): void {

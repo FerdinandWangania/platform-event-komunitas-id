@@ -210,10 +210,8 @@ export function resolveClientIp(input: {
       }
       return null;
     }
-    const realIp = normalizeIp(input.realIp ?? "");
-    if (realIp) {
-      return realIp;
-    }
+    // X-Real-IP mudah dipalsukan jika jumlah hop XFF kurang dari konfigurasi.
+    return null;
   }
 
   return normalizeIp(input.remoteAddress ?? "");

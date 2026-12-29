@@ -1,16 +1,17 @@
-import { hashEmailForLog } from "@/lib/crypto";
+import { hashEmailForLog, sha256Hex } from "@/lib/crypto";
 
 /**
  * Redaksi terpusat untuk log dan pemeriksaan audit.
- * Nama field dinormalisasi per kata, jadi ticketToken, APIKey,
- * dan api_key ikut tertangkap. Field non-rahasia seperti
- * tokenCount dan ticketType tetap terlihat.
+ * Nama field dinormalisasi per kata. Field diagnostik hanya lolos
+ * jika nilainya berbentuk aman.
  */
 
 export const REDACTED = "[disembunyikan]";
 export const TRUNCATED_MARK = "…[dipotong]";
 const MAX_DEPTH = 8;
 const MAX_TEXT_LENGTH = 4000;
+const MAX_INPUT_LENGTH = 64_000;
+const MAX_COLLECTION = 100;
 
 const SENSITIVE_PARTS = new Set([
   "token",
@@ -18,6 +19,9 @@ const SENSITIVE_PARTS = new Set([
   "password",
   "passwd",
   "pwd",
+  "passcode",
+  "otp",
+  "pin",
   "key",
   "signature",
   "sig",
@@ -52,23 +56,42 @@ const SAFE_FIELD_NAMES = new Set([
   "filename",
 ]);
 
-const EMAIL_IN_TEXT = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const EMAIL_IN_TEXT =
+  /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}(?![A-Z0-9._%+-])/gi;
+
+const REDACTION_MARKERS = [
+  REDACTED,
+  "[email disembunyikan]",
+  "[telepon disembunyikan]",
+  "[url disembunyikan]",
+  "[circular]",
+  "[kedalaman maksimum]",
+  TRUNCATED_MARK,
+];
 
 const UUID_IN_TEXT =
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi;
 
-// Format Indonesia: +62..., 62..., atau 08..., dengan satu spasi/tanda hubung.
 const PHONE_IN_TEXT =
   /(?<![0-9A-Za-z])(?:\+62[ -]?|62|0)8(?:[ -]?\d){7,12}\d(?![0-9A-Za-z])/g;
 
-const BEARER_IN_TEXT = /(bearer\s+)[a-z0-9._\-+=\/]+/gi;
+const JWT_IN_TEXT = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g;
 
-const URL_IN_TEXT = /https?:\/\/[^\s"'<>]+/gi;
+const AUTH_SCHEME_IN_TEXT = /\b((?:bearer|basic)\s+)[a-z0-9._\-+=\/]+/gi;
 
-const PG_URL_IN_TEXT = /postgres(?:ql)?:\/\/[^\s"'<>]+/gi;
+const URL_IN_TEXT = /(?:https?|mysql|redis|mongodb):\/\/[^\s"'<>]+/gi;
+
+const PG_URL_IN_TEXT = /postgres(?:ql)?(?::\/\/|%3A%2F%2F)[^\s"'<>]+/gi;
 
 const EMBEDDED_JSON =
   /\{(?:[^{}]|\{[^{}]*\})*\}|\[(?:[^\[\]]|\[[^\[\]]*\])*\]/g;
+
+const SECRET_ASSIGNMENT =
+  /(^|[\s,;?&()])((?:password|passwd|pwd|passcode|otp|pin|cookie|set-cookie|authorization|x-api-key|api[_-]?key|access[_-]?token|tokens?|signatures?|sigs?|codes?|tickets?|secrets?|keys?)\s*[:=]\s*)(?:(?:bearer|basic)\s+)?[^\s,;)]+/gi;
+
+const SAFE_CODE = /^[A-Za-z0-9_.-]{1,32}$/;
+const SAFE_FILE_NAME = /^[A-Za-z0-9._-]{1,64}$/;
+const SAFE_EVENT_NAME = /^[\p{L}\p{N} .,'-]{1,80}$/u;
 
 export function fieldParts(name: string): string[] {
   return name
@@ -109,22 +132,61 @@ export function redactValue(
 }
 
 export function redactText(text: string): string {
-  return truncateLoggedText(redactSensitiveText(text));
+  return truncateLoggedText(redactSensitiveText(text, true));
 }
 
-function redactSensitiveText(text: string): string {
-  let output = text;
+export function isSafeDiagnosticValue(name: string, value: unknown): boolean {
+  const normalized = normalizeFieldName(name);
+  if (!SAFE_FIELD_NAMES.has(normalized)) {
+    return false;
+  }
+
+  if (normalized === "tokencount" || normalized === "statuscode") {
+    return typeof value === "number" && Number.isFinite(value);
+  }
+  if (normalized === "errorcode") {
+    return (
+      (typeof value === "number" && Number.isFinite(value)) ||
+      (typeof value === "string" && SAFE_CODE.test(value))
+    );
+  }
+  if (normalized === "tickettype" || normalized === "tickettypeid") {
+    return typeof value === "string" && SAFE_CODE.test(value);
+  }
+  if (normalized === "filename") {
+    return typeof value === "string" && SAFE_FILE_NAME.test(value);
+  }
+  if (normalized === "eventname") {
+    return typeof value === "string" && SAFE_EVENT_NAME.test(value);
+  }
+  return false;
+}
+
+function redactSensitiveText(text: string, capInput = false): string {
+  let output = capInput ? capRawInput(text) : text;
+  output = decodePercentEncodedUrls(output);
   output = redactEmbeddedJson(output);
   output = output.replace(PG_URL_IN_TEXT, "[url disembunyikan]");
   output = output.replace(URL_IN_TEXT, (url) => stripUrlQuery(url));
   output = redactEmails(output);
   output = redactPhones(output);
-  output = output.replace(BEARER_IN_TEXT, `$1${REDACTED}`);
+  output = output.replace(JWT_IN_TEXT, REDACTED);
+  output = output.replace(AUTH_SCHEME_IN_TEXT, `$1${REDACTED}`);
   output = output.replace(
-    /\b((?:tokens?|signatures?|sigs?|codes?|tickets?|passwords?|secrets?|keys?)=)[^&\s]+/gi,
-    `$1${REDACTED}`,
+    SECRET_ASSIGNMENT,
+    (_match, lead: string, prefix: string) => `${lead}${prefix}${REDACTED}`,
   );
   return output;
+}
+
+function capRawInput(text: string): string {
+  if (text.length <= MAX_INPUT_LENGTH) {
+    return text;
+  }
+  const cut = text.slice(0, MAX_INPUT_LENGTH);
+  const dropped = dropTrailingFragment(cut);
+  // Tanpa spasi, seluruh potongan bisa berupa pecahan rahasia.
+  return dropped.length < cut.length ? dropped : "";
 }
 
 function truncateLoggedText(text: string): string {
@@ -132,16 +194,39 @@ function truncateLoggedText(text: string): string {
     return text;
   }
 
-  let cut = text.slice(0, MAX_TEXT_LENGTH);
+  let cut = dropTrailingFragment(text.slice(0, MAX_TEXT_LENGTH));
+  cut = avoidCuttingMarker(text, cut);
+  return `${cut}${TRUNCATED_MARK}`;
+}
+
+function dropTrailingFragment(cut: string): string {
   const boundary = Math.max(
     cut.lastIndexOf(" "),
     cut.lastIndexOf("\n"),
     cut.lastIndexOf("\t"),
   );
   if (boundary > 0) {
-    cut = cut.slice(0, boundary);
+    return cut.slice(0, boundary);
   }
-  return `${cut}${TRUNCATED_MARK}`;
+  return cut;
+}
+
+function avoidCuttingMarker(full: string, cut: string): string {
+  for (const marker of REDACTION_MARKERS) {
+    const start = full.lastIndexOf(marker);
+    if (
+      start >= 0 &&
+      start < cut.length &&
+      start + marker.length > cut.length
+    ) {
+      return full.slice(0, start).trimEnd();
+    }
+  }
+  const open = cut.lastIndexOf("[");
+  if (open >= 0 && !cut.slice(open).includes("]")) {
+    return cut.slice(0, open).trimEnd();
+  }
+  return cut;
 }
 
 function redactUnknown(
@@ -155,7 +240,7 @@ function redactUnknown(
   }
 
   if (typeof value === "string") {
-    return truncate ? redactText(value) : redactSensitiveText(value);
+    return truncate ? redactText(value) : redactSensitiveText(value, false);
   }
 
   if (typeof value === "number" || typeof value === "boolean") {
@@ -168,6 +253,10 @@ function redactUnknown(
 
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? REDACTED : value.toISOString();
+  }
+
+  if (typeof Buffer !== "undefined" && Buffer.isBuffer(value)) {
+    return { type: "Buffer", length: value.length };
   }
 
   if (typeof value !== "object") {
@@ -189,13 +278,20 @@ function redactUnknown(
   }
 
   if (Array.isArray(value)) {
-    return value.map((item) =>
-      redactUnknown(item, nextAncestors, depth + 1, truncate),
-    );
+    const limit = truncate ? MAX_COLLECTION : value.length;
+    const visible = value
+      .slice(0, limit)
+      .map((item) => redactUnknown(item, nextAncestors, depth + 1, truncate));
+    if (truncate && value.length > MAX_COLLECTION) {
+      visible.push(`[+${value.length - MAX_COLLECTION} lagi]`);
+    }
+    return visible;
   }
 
   const output: Record<string, unknown> = {};
-  for (const key of safeKeys(value)) {
+  const keys = safeKeys(value);
+  const visibleKeys = truncate ? keys.slice(0, MAX_COLLECTION) : keys;
+  for (const key of visibleKeys) {
     let nested: unknown;
     try {
       nested = (value as Record<string, unknown>)[key];
@@ -208,13 +304,34 @@ function redactUnknown(
       output.email_hash = safeEmailHash(nested);
       continue;
     }
+    if (isSafeFieldName(key)) {
+      output[key] = sanitizeDiagnosticValue(key, nested);
+      continue;
+    }
     if (isSensitiveFieldName(key)) {
       output[key] = REDACTED;
       continue;
     }
     output[key] = redactUnknown(nested, nextAncestors, depth + 1, truncate);
   }
+  if (truncate && keys.length > MAX_COLLECTION) {
+    output["[+lainnya]"] = `[+${keys.length - MAX_COLLECTION} lagi]`;
+  }
   return output;
+}
+
+function sanitizeDiagnosticValue(name: string, value: unknown): unknown {
+  if (isSafeDiagnosticValue(name, value)) {
+    return value;
+  }
+  const normalized = normalizeFieldName(name);
+  if (
+    (normalized === "filename" || normalized === "eventname") &&
+    typeof value === "string"
+  ) {
+    return sha256Hex(value);
+  }
+  return REDACTED;
 }
 
 function redactError(
@@ -223,7 +340,9 @@ function redactError(
   depth: number,
   truncate: boolean,
 ): Record<string, unknown> {
-  const redact = truncate ? redactText : redactSensitiveText;
+  const redact = truncate
+    ? redactText
+    : (value: string) => redactSensitiveText(value, false);
   const output: Record<string, unknown> = {
     name: safeRead(() => error.name, "Error"),
     message: redact(safeRead(() => error.message, "")),
@@ -272,11 +391,25 @@ function redactPhones(text: string): string {
 function stripUrlQuery(url: string): string {
   try {
     const parsed = new URL(url);
+    if (parsed.username || parsed.password) {
+      return "[url disembunyikan]";
+    }
     parsed.search = "";
     parsed.hash = "";
     return parsed.toString();
   } catch {
     return url.split("?")[0] ?? url;
+  }
+}
+
+function decodePercentEncodedUrls(text: string): string {
+  if (!/%3A%2F%2F/i.test(text)) {
+    return text;
+  }
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
   }
 }
 

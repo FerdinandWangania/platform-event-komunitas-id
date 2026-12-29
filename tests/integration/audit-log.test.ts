@@ -182,7 +182,7 @@ describe("audit log", () => {
       }),
     ).rejects.toThrow(/objek biasa/);
 
-    const longSafe = `catatan ${"aman ".repeat(900)}`;
+    const longSafe = `/${"a".repeat(4100)}`;
     expect(longSafe.length).toBeGreaterThan(4000);
     const accepted = await auditService.record({
       actorId: ACTOR_A,
@@ -193,6 +193,52 @@ describe("audit log", () => {
       metadata: { from: longSafe, to: "finance" },
     });
     expect(accepted.metadata.from).toBe(longSafe);
+
+    await expect(
+      auditService.record({
+        actorId: ACTOR_A,
+        communityId: COMMUNITY_A,
+        action: "role.changed",
+        resourceType: "community_member",
+        resourceId: ACTOR_B,
+        metadata: { from: "pwd=rahasia", to: "finance" },
+      }),
+    ).rejects.toThrow(/tidak boleh memuat/);
+
+    await expect(
+      auditService.record({
+        actorId: ACTOR_A,
+        communityId: COMMUNITY_A,
+        action: "ticket.resent",
+        resourceType: "ticket",
+        resourceId: ACTOR_B,
+        metadata: { channel: "email" },
+      }),
+    ).resolves.toMatchObject({ metadata: { channel: "email" } });
+
+    const circular: Record<string, unknown> = { from: "admin" };
+    circular.self = circular;
+    await expect(
+      auditService.record({
+        actorId: ACTOR_A,
+        communityId: COMMUNITY_A,
+        action: "role.changed",
+        resourceType: "community_member",
+        resourceId: ACTOR_B,
+        metadata: circular,
+      }),
+    ).rejects.toThrow(/circular|tidak boleh/);
+
+    await expect(
+      auditService.record({
+        actorId: ACTOR_A,
+        communityId: COMMUNITY_A,
+        action: "role.changed",
+        resourceType: "community_member",
+        resourceId: ACTOR_B,
+        created_at: new Date().toISOString(),
+      } as never),
+    ).rejects.toThrow(/created_at/);
 
     await expect(
       auditService.record({

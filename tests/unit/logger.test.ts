@@ -131,6 +131,56 @@ describe("logger terstruktur", () => {
     expect(isSensitiveFieldName("statusCode")).toBe(false);
   });
 
+  it("menyamarkan rahasia berbentuk header dan field otp/pin", () => {
+    const password = secret();
+    const cookie = secret();
+    const basic = secret();
+    const apiKey = secret();
+    const { logger, output } = memoryLogger("debug");
+    logger.info("header", {
+      note: `password: ${password} cookie: ${cookie} Authorization: Basic ${basic} x-api-key: ${apiKey}`,
+      otp: secret(),
+      pin: "123456",
+      passcode: secret(),
+    });
+    const text = output();
+    expect(text).not.toContain(password);
+    expect(text).not.toContain(cookie);
+    expect(text).not.toContain(basic);
+    expect(text).not.toContain(apiKey);
+    expect(text).not.toContain("123456");
+  });
+
+  it("field diagnostik menolak nilai tidak aman dan Buffer tidak dicatat mentah", () => {
+    const leak = `leak-${secret()}`;
+    const { logger, output } = memoryLogger("debug");
+    logger.info("diagnostik", {
+      tokenCount: leak,
+      statusCode: [200],
+      errorCode: leak,
+      fileName: "Nama Peserta Rahasia.pdf",
+      blob: Buffer.from(leak),
+    });
+    const text = output();
+    expect(text).not.toContain(leak);
+    expect(text).not.toContain("Nama Peserta Rahasia");
+    expect(text).toContain('"type":"Buffer"');
+  });
+
+  it("JWT, URL mysql, dan query api_key relatif ikut diredaksi", () => {
+    const jwt =
+      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIn0.signature";
+    const mysql = "mysql://user:sandi@localhost:3306/app";
+    const relative = `/callback?api_key=${secret()}&access_token=${secret()}`;
+    const encoded =
+      "postgresql%3A%2F%2Fplatform%3Arahasia%40127.0.0.1%3A5432%2Fdb";
+    const text = redactText(`${jwt} ${mysql} ${relative} ${encoded}`);
+    expect(text).not.toContain(jwt);
+    expect(text).not.toContain("sandi");
+    expect(text).not.toContain(relative.split("api_key=")[1] ?? "missing");
+    expect(text).not.toContain("rahasia");
+  });
+
   it("telepon Indonesia diredaksi tanpa merusak UUID atau angka panjang", () => {
     const phones = [
       "081234567890",
@@ -162,6 +212,51 @@ describe("logger terstruktur", () => {
     expect(redacted.startsWith("a".repeat(4000))).toBe(true);
     expect(redacted).toContain("[dipotong]");
     expect(Date.now() - started).toBeLessThan(200);
+  });
+
+  it("teks 40k yang berakhiran @ tidak memblokir event loop", () => {
+    const long = `${"a".repeat(40_000)}@`;
+    const started = Date.now();
+    const redacted = redactText(long);
+    expect(Date.now() - started).toBeLessThan(250);
+    expect(redacted.length).toBeLessThan(4100);
+    expect(redacted).toContain("[dipotong]");
+  });
+
+  it("baris log membatasi jumlah field dan elemen array", () => {
+    const { logger, output } = memoryLogger("info");
+    const fields: Record<string, unknown> = {};
+    for (let i = 0; i < 120; i += 1) {
+      fields[`k${i}`] = i;
+    }
+    logger.info("banyak", {
+      fields,
+      list: Array.from({ length: 105 }, (_, index) => index),
+    });
+    const text = output();
+    expect(text).toContain("[+20 lagi]");
+    expect(text).toContain("[+5 lagi]");
+  });
+
+  it("pemotongan tidak membelah penanda redaksi", () => {
+    const email = "user@example.test";
+    const prefix = `${"a".repeat(3985)}|`;
+    const text = redactText(`${prefix}${email}`);
+    expect(text).not.toContain(email);
+    expect(text).not.toMatch(/\[email disembuny(?!ikan\])/);
+    expect(text).toContain("[dipotong]");
+    expect(text.startsWith(prefix)).toBe(true);
+    expect(
+      text.includes("[email disembunyikan]") || !text.includes("[email"),
+    ).toBe(true);
+  });
+
+  it("input di atas 64k dipotong sebelum redaksi tanpa membocorkan pecahan", () => {
+    const email = `user.${secret()}@example.test`;
+    const text = redactText(`${"a".repeat(63_990)}${email}${"b".repeat(100)}`);
+    expect(text).not.toContain(email);
+    expect(text).not.toContain("user.");
+    expect(text.length).toBeLessThan(4100);
   });
 
   it("rahasia yang memotong batas 4000 tetap diredaksi sebelum dipotong", () => {

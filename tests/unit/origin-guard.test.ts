@@ -206,6 +206,16 @@ describe("alamat IP klien", () => {
       }),
     ).toBe("2001:db8::10");
 
+    expect(
+      resolveClientIp({
+        remoteAddress: "10.0.0.1",
+        forwardedFor: "192.0.2.10",
+        realIp: "198.51.100.8",
+        trustedProxy: true,
+        trustedHops: 2,
+      }),
+    ).toBeNull();
+
     expect(isTrustedProxyEnabled({ TRUSTED_PROXY: "true" })).toBe(true);
     expect(isTrustedProxyEnabled({})).toBe(false);
   });
