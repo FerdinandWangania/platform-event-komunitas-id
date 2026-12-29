@@ -24,6 +24,9 @@
 .DS_Store
 *.pem
 
+# File yang dibuat otomatis oleh `next dev` untuk agen AI. Tidak dipakai proyek ini.
+AGENTS.md
+
 # debug
 npm-debug.log*
 yarn-debug.log*

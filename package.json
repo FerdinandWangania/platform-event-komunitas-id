@@ -2,15 +2,16 @@
   "name": "platform-event-komunitas-id",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "npm@10.9.9",
   "engines": {
-    "node": ">=20.9.0"
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
   },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint && prettier --check .",
-    "lint:fix": "eslint --fix && prettier --write .",
+    "lint": "eslint --max-warnings 0 && prettier --check .",
+    "lint:fix": "eslint --fix --max-warnings 0 && prettier --write .",
     "format": "prettier --write .",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
@@ -26,7 +27,7 @@
     "@types/node": "^22",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "eslint": "^10",
+    "eslint": "9.39.5",
     "eslint-config-next": "16.5.3",
     "eslint-config-prettier": "^10",
     "prettier": "^3",

@@ -310,7 +310,7 @@ Keamanan lainnya:
 
 ### 3.11 Mode demo
 
-- `pnpm db:seed` membuat data fiktif deterministik: komunitas, event, tiket, transaksi, refund, check-in, dan peserta yang kembali.
+- `npm run db:seed` membuat data fiktif deterministik: komunitas, event, tiket, transaksi, refund, check-in, dan peserta yang kembali.
 - Tombol **Masuk sebagai demo organizer** membuat sesi pengguna demo tanpa email. Akun demo hanya dapat mengakses komunitas demo.
 - Akun demo tidak dapat mengubah kredensial pembayaran platform, mengirim email/WhatsApp sungguhan, atau mengubah konfigurasi global. Seluruh WhatsApp dan email komunitas demo memakai provider simulasi.
 - Verifikasi ulang aksi sensitif pada komunitas demo memakai konfirmasi simulasi yang ditandai jelas dan tetap terbatas pada komunitas demo.
@@ -320,7 +320,7 @@ Keamanan lainnya:
 ### 3.12 Deployment, observability, dan pengujian
 
 - **Demo publik:** Vercel Hobby untuk Next.js, Supabase free untuk PostgreSQL melalui connection pooler, dan Supabase Storage untuk gambar. Domain memakai subdomain gratis `vercel.app` atau dipilih kemudian.
-- **Lokal dan self-host:** docker-compose dengan empat service `app`, `worker`, `db`, dan `mailpit`. Migration dijalankan saat startup atau melalui `pnpm db:migrate`; seed melalui `pnpm db:seed`. README menjelaskan tunnel untuk menerima webhook di lokal.
+- **Lokal dan self-host:** docker-compose dengan empat service `app`, `worker`, `db`, dan `mailpit`. Migration dijalankan saat startup atau melalui `npm run db:migrate`; seed melalui `npm run db:seed`. README menjelaskan tunnel untuk menerima webhook di lokal.
 - **Lingkungan:** `local`, `test`, `demo`, dan `selfhost`. Environment variables divalidasi dengan Zod saat startup.
 - **CI:** GitHub Actions pada pull request dan push ke branch utama menjalankan instalasi sesuai lockfile, lint, typecheck, migration pada PostgreSQL service container, unit dan integration test, build, e2e Playwright, serta pemeriksaan secret.
 - **Observability:** log JSON terstruktur (misalnya pino) dengan `request_id`, `community_id`, `event_id`, dan `order_id` tanpa data pribadi. Pelacakan error cukup memakai log error terstruktur dan log hosting; tidak wajib memakai layanan error tracking. Pantau juga health check `GET /api/health`, webhook gagal, payment lama, rekonsiliasi, dead-letter, dan pemakaian email harian.

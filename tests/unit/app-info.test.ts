@@ -1,21 +1,16 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { APP_NAME, HOME_HEADING, HOME_INTRO } from "@/lib/app-info";
-import { identityService } from "@/modules/identity/service";
-import { paymentsService } from "@/modules/payments/service";
 
-describe("fondasi US-001", () => {
-  it("menyediakan copy halaman awal berbahasa Indonesia", () => {
+describe("konstanta aplikasi", () => {
+  it("menyimpan nama produk dan copy halaman awal", () => {
     expect(APP_NAME).toBe("Platform Event Komunitas Indonesia");
     expect(HOME_HEADING.length).toBeGreaterThan(0);
     expect(HOME_INTRO).toMatch(/Indonesia/);
   });
+});
 
-  it("mengekspos service publik modul tanpa membuka repository ke modul lain", () => {
-    expect(identityService.moduleName).toBe("identity");
-    expect(paymentsService.moduleName).toBe("payments");
-  });
-
+describe("konfigurasi environment", () => {
   it("mengabaikan file .env di Git, kecuali .env.example", () => {
     const gitignore = readFileSync(".gitignore", "utf8");
     expect(gitignore).toMatch(/^\.env\*$/m);

@@ -1,7 +1,7 @@
 # ARD-001: Architecture Requirements & Design Document — Platform Event Komunitas Indonesia
 
 - **Status:** Draft
-- **Versi:** 0.1
+- **Versi:** 0.2
 - **Tanggal:** 2026-12-30
 - **Nama produk:** Platform Event Komunitas — nama kerja
 - **Ruang lingkup:** Arsitektur MVP demo open source untuk portofolio GitHub, dengan pembayaran sandbox, tanpa uang sungguhan, dan tanpa biaya operasional
@@ -14,6 +14,7 @@
 | Versi | Tanggal | Perubahan |
 | --- | --- | --- |
 | 0.1 | 2026-12-30 | Draft awal ARD berdasarkan PRD v0.2 dan ADR-001. |
+| 0.2 | 2026-12-30 | Perintah package manager diselaraskan ke npm; referensi ADR di bagian 21 menunjuk ke ADR-001 v0.2; Node.js 22 LTS ditetapkan sebagai baseline; Tailwind CSS ditegaskan sebagai pilihan styling UI. |
 
 > **Catatan pembacaan:** keputusan yang belum ditetapkan oleh PRD v0.2 atau ADR-001 ditandai **[Keputusan ARD]** beserta alasan singkat dan alternatifnya. Keputusan seperti ini perlu dikonfirmasi owner dan sebaiknya dicatat sebagai ADR lanjutan (lihat bagian 20).
 
@@ -118,6 +119,7 @@ ADR-001 menyatakan framework frontend/backend dan vendor dipilih setelah spike t
 | Bahasa | TypeScript | [Keputusan ARD] | Satu bahasa untuk UI, API, dan worker; tipe bersama untuk kontrak. | — |
 | Aplikasi | Next.js (App Router) sebagai satu deployable: halaman PWA + Route Handlers untuk API dan webhook | [Keputusan ARD] | Satu unit deploy di Vercel Hobby; cocok untuk solo developer. | SvelteKit; React SPA + backend terpisah (dua deployment). |
 | UI | React, Tailwind CSS, komponen aksesibel (misalnya shadcn/ui berbasis Radix) | [Keputusan ARD] | Mempercepat UI yang memenuhi WCAG 2.1 AA. | CSS Modules. |
+| Runtime | Node.js 22 LTS | [Keputusan ARD] | Baseline pengembangan dan CI. Minimum 22.12 karena Vitest 5; ESLint 9 mendukung Node 22 LTS. Harus selaras dengan `package.json` `engines`, `.nvmrc`, dan README. | Node.js 24 atau >=26 jika environment mendukung. |
 | Database | PostgreSQL | ADR-001 | Sumber kebenaran transaksi. | — |
 | Akses data | Drizzle ORM + driver `postgres` (postgres.js), dengan SQL eksplisit untuk lock dan conditional update | [Keputusan ARD] | Ringan, dekat dengan SQL, mendukung partial index dan `FOR UPDATE`. | Prisma, Kysely. |
 | Validasi | Zod untuk input API, env, dan payload webhook | [Keputusan ARD] | Validasi dan tipe dari satu skema. | Valibot. |
@@ -130,6 +132,8 @@ ADR-001 menyatakan framework frontend/backend dan vendor dipilih setelah spike t
 | Test | Vitest (unit dan integrasi dengan Postgres nyata), Playwright (e2e) | [Keputusan ARD] | Integration test concurrency butuh Postgres sungguhan. | Jest. |
 | CI | GitHub Actions | PRD v0.2 | Gratis untuk repository publik. | — |
 | Kontainer lokal | docker-compose: `app`, `worker`, `db` (Postgres), `mailpit` | PRD v0.2 | Self-host sesuai README. | — |
+
+Pilihan styling UI yang dipakai implementasi adalah **Tailwind CSS**. Package manager proyek adalah **npm**.
 
 ## 5. Konteks Sistem
 
@@ -402,7 +406,7 @@ Definisi metrik mengikuti PRD bagian 9: pendaftar, peserta unik per email ternor
 
 ### 7.10 Demo Mode
 
-- `pnpm db:seed` membuat data fiktif deterministik: komunitas demo, event mendatang/lampau, gratis/berbayar, tiket, transaksi, refund, check-in, peserta kembali.
+- `npm run db:seed` membuat data fiktif deterministik: komunitas demo, event mendatang/lampau, gratis/berbayar, tiket, transaksi, refund, check-in, peserta kembali.
 - `POST /api/demo/login` membuat sesi user demo; dibatasi rate limit. User demo hanya anggota komunitas demo.
 - Akun demo tidak dapat mengubah kredensial pembayaran platform, mengirim email/WhatsApp sungguhan, atau mengubah konfigurasi global. Step-up untuk aksi sensitif di komunitas demo memakai konfirmasi simulasi yang ditandai jelas di UI, tetapi tetap dibatasi pada komunitas demo.
 - Reset demo: hapus data komunitas demo dan seed ulang, dijalankan oleh pemilik proyek lewat perintah atau endpoint admin pemilik. Reset terjadwal menunggu keputusan PRD bagian 16.
@@ -1400,7 +1404,7 @@ flowchart LR
 ```
 
 - Image aplikasi yang sama dipakai untuk `app` dan `worker`; `worker` menjalankan perintah runner loop.
-- Migration dijalankan saat startup atau lewat perintah `pnpm db:migrate`; seed lewat `pnpm db:seed`.
+- Migration dijalankan saat startup atau lewat perintah `npm run db:migrate`; seed lewat `npm run db:seed`.
 
 ### 15.3 Lingkungan
 
@@ -1614,7 +1618,7 @@ platform-event-komunitas/
 ├─ drizzle.config.ts
 ├─ docs/
 │  ├─ PRD-001-mvp-platform-event-komunitas-indonesia-v0.2.md
-│  ├─ ADR-001-platform-event-komunitas-indonesia.md
+│  ├─ ADR-001-platform-event-komunitas-indonesia-v0.2.md
 │  ├─ ARD-001-platform-event-komunitas-indonesia.md
 │  ├─ adr/                      # ADR-002 dan seterusnya
 │  ├─ runbook.md

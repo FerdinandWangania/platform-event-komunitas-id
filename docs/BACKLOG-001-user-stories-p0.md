@@ -85,7 +85,7 @@ Sebagai developer proyek, saya ingin menjalankan PostgreSQL lewat docker-compose
 - **Sprint:** 0
 - **Acceptance criteria:**
   - **Dengan kondisi** Docker tersedia, **ketika** developer menjalankan docker-compose untuk `db` dan Mailpit, **maka** database dan mail catcher lokal dapat diakses.
-  - **Dengan kondisi** database kosong, **ketika** `pnpm db:migrate` dijalankan, **maka** tabel awal sesuai konvensi ARD bagian 9.1 terbentuk; tabel berikutnya ditambahkan lewat migration pada story masing-masing.
+  - **Dengan kondisi** database kosong, **ketika** `npm run db:migrate` dijalankan, **maka** tabel awal sesuai konvensi ARD bagian 9.1 terbentuk; tabel berikutnya ditambahkan lewat migration pada story masing-masing.
   - **Dengan kondisi** environment wajib tidak ada atau salah, **ketika** aplikasi mulai, **maka** validasi Zod menampilkan nama variabel yang bermasalah tanpa menampilkan nilai rahasia.
   - **Dengan kondisi** CI berjalan, **ketika** integration test pertama dieksekusi, **maka** test memakai PostgreSQL sungguhan yang sudah dimigrasikan.
 
@@ -835,7 +835,7 @@ Sebagai pengunjung portofolio, saya ingin menemukan data contoh yang lengkap, ag
 - **Area:** Backend, QA
 - **Sprint:** 14
 - **Acceptance criteria:**
-  - **Dengan kondisi** database sudah dimigrasikan, **ketika** `pnpm db:seed` dijalankan, **maka** dibuat data fiktif berisi komunitas, event mendatang dan lampau, event gratis dan berbayar, tiket, transaksi, refund, check-in, serta peserta kembali.
+  - **Dengan kondisi** database sudah dimigrasikan, **ketika** `npm run db:seed` dijalankan, **maka** dibuat data fiktif berisi komunitas, event mendatang dan lampau, event gratis dan berbayar, tiket, transaksi, refund, check-in, serta peserta kembali.
   - **Dengan kondisi** seed dijalankan ulang, **ketika** selesai, **maka** data contoh tidak menjadi duplikat.
   - **Dengan kondisi** data contoh tersedia, **ketika** dashboard dibuka, **maka** nilainya sama dengan perhitungan dari data transaksi sumber.
 
