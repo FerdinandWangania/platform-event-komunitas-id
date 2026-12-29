@@ -66,6 +66,17 @@ describe("audit log", () => {
     `;
     expect(stored[0]?.metadata).toEqual({ from: "admin", to: "finance" });
     expect(stored[0]?.created_at.length).toBeGreaterThan(0);
+
+    const forced = await sql<{ created_at: Date }[]>`
+      insert into audit_logs (
+        actor_id, community_id, action, resource_type, resource_id, metadata, created_at
+      ) values (
+        ${ACTOR_A}, ${COMMUNITY_A}, 'role.changed', 'community_member', ${ACTOR_B},
+        '{}'::jsonb, '2000-01-01T00:00:00Z'
+      )
+      returning created_at
+    `;
+    expect(forced[0]?.created_at.getUTCFullYear()).toBeGreaterThan(2020);
   });
 
   it("TC-003-06 menolak UPDATE, DELETE, dan TRUNCATE pada audit_logs", async () => {
@@ -182,17 +193,60 @@ describe("audit log", () => {
       }),
     ).rejects.toThrow(/objek biasa/);
 
-    const longSafe = `/${"a".repeat(4100)}`;
-    expect(longSafe.length).toBeGreaterThan(4000);
-    const accepted = await auditService.record({
-      actorId: ACTOR_A,
-      communityId: COMMUNITY_A,
-      action: "role.changed",
-      resourceType: "community_member",
-      resourceId: ACTOR_B,
-      metadata: { from: longSafe, to: "finance" },
-    });
-    expect(accepted.metadata.from).toBe(longSafe);
+    await expect(
+      auditService.record({
+        actorId: ACTOR_A,
+        communityId: COMMUNITY_A,
+        action: "role.changed",
+        resourceType: "community_member",
+        resourceId: ACTOR_B,
+        metadata: { from: "/events/abc", to: "finance" },
+      }),
+    ).rejects.toThrow(/tidak boleh memuat/);
+
+    await expect(
+      auditService.record({
+        actorId: ACTOR_A,
+        communityId: COMMUNITY_A,
+        action: "role.changed",
+        resourceType: "community_member",
+        resourceId: ACTOR_B,
+        metadata: { from: `/${"a".repeat(4100)}`, to: "finance" },
+      }),
+    ).rejects.toThrow(/terlalu besar|tidak boleh memuat/);
+
+    await expect(
+      auditService.record({
+        actorId: ACTOR_A,
+        communityId: COMMUNITY_A,
+        action: "role.changed",
+        resourceType: "community_member",
+        resourceId: ACTOR_B,
+        metadata: { from: "/reset/abc?token=rahasia", to: "finance" },
+      }),
+    ).rejects.toThrow(/tidak boleh memuat/);
+
+    await expect(
+      auditService.record({
+        actorId: ACTOR_A,
+        communityId: COMMUNITY_A,
+        action: "role.changed",
+        resourceType: "community_member",
+        resourceId: ACTOR_B,
+        metadata: { from: { role: "admin" }, to: "finance" },
+      }),
+    ).rejects.toThrow(/tidak boleh memuat/);
+
+    await expect(
+      auditService.record({
+        actorId: ACTOR_A,
+        communityId: COMMUNITY_A,
+        action: "role.changed",
+        resourceType: "community_member",
+        resourceId: ACTOR_B,
+        metadata: { from: "superadmin", to: "finance" },
+      }),
+    ).rejects.toThrow(/tidak boleh memuat/);
 
     await expect(
       auditService.record({
@@ -202,6 +256,28 @@ describe("audit log", () => {
         resourceType: "community_member",
         resourceId: ACTOR_B,
         metadata: { from: "pwd=rahasia", to: "finance" },
+      }),
+    ).rejects.toThrow(/tidak boleh memuat/);
+
+    await expect(
+      auditService.record({
+        actorId: ACTOR_A,
+        communityId: COMMUNITY_A,
+        action: "role.changed",
+        resourceType: "community_member",
+        resourceId: ACTOR_B,
+        metadata: { from: "admin", to: "budi@example.com." },
+      }),
+    ).rejects.toThrow(/tidak boleh memuat/);
+
+    await expect(
+      auditService.record({
+        actorId: ACTOR_A,
+        communityId: COMMUNITY_A,
+        action: "role.changed",
+        resourceType: "community_member",
+        resourceId: ACTOR_B,
+        metadata: { from: "/reset/token-rahasia\nadmin", to: "finance" },
       }),
     ).rejects.toThrow(/tidak boleh memuat/);
 

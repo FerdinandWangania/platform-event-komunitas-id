@@ -37,3 +37,11 @@ export function hashEmailForLog(
 ): string {
   return hmacSha256Hex(readSessionPepper(pepper), normalizeEmail(email));
 }
+
+/** Hash nilai log yang tidak boleh ditebak dari kamus. */
+export function hashValueForLog(
+  value: string,
+  pepper = readSessionPepper(),
+): string {
+  return hmacSha256Hex(readSessionPepper(pepper), value);
+}

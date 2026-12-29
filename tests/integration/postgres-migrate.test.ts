@@ -421,7 +421,7 @@ describe("pilihan URL dan kegagalan migration", () => {
     const workdir = mkdtempSync(join(tmpdir(), "drizzle-broken-"));
     cpSync("drizzle", join(workdir, "drizzle"), { recursive: true });
     writeFileSync(
-      join(workdir, "drizzle", "0002_broken.sql"),
+      join(workdir, "drizzle", "0003_broken.sql"),
       "CREATE TABLE qa_broken_probe (id uuid primary key);\nSELECT 1/0;\n",
     );
     const journal = JSON.parse(
@@ -433,7 +433,7 @@ describe("pilihan URL dan kegagalan migration", () => {
       idx: journal.entries.length,
       version: "7",
       when: Date.now(),
-      tag: "0002_broken",
+      tag: "0003_broken",
       breakpoints: true,
     });
     writeFileSync(

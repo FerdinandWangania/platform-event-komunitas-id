@@ -24,7 +24,15 @@ const METADATA_ALLOWLIST: Record<string, readonly string[]> = {
   "ticket.resent": ["channel"],
 };
 
-const ROLE_OR_PATH = /^(?:[a-z0-9_-]{1,32}|\/[A-Za-z0-9._~!$&'()*+,;=:@\/-]*)$/;
+const ROLES = new Set([
+  "owner",
+  "admin",
+  "finance",
+  "check_in",
+  "check-in",
+  "check_in_staff",
+  "member",
+]);
 const CHANNELS = new Set(["email", "whatsapp", "sms"]);
 const MAX_METADATA_DEPTH = 4;
 const MAX_METADATA_KEYS = 20;
@@ -127,6 +135,7 @@ function normalizeMetadata(
     throw new AuditValidationError("Metadata audit harus berupa objek biasa.");
   }
 
+  assertMetadataBytes(metadata);
   assertMetadataShape(metadata, [], 0);
 
   const allowed = METADATA_ALLOWLIST[action] ?? [];
@@ -153,15 +162,7 @@ function assertFieldFormat(key: string, value: unknown): void {
   }
 
   if (key === "from" || key === "to") {
-    if (typeof value === "string") {
-      if (!isSafeRoleOrPath(value)) {
-        throw new AuditValidationError(
-          "Metadata audit tidak boleh memuat token, kredensial, atau isi pesan.",
-        );
-      }
-      return;
-    }
-    if (isPlainObject(value)) {
+    if (typeof value === "string" && ROLES.has(value)) {
       return;
     }
     throw new AuditValidationError(
@@ -170,22 +171,17 @@ function assertFieldFormat(key: string, value: unknown): void {
   }
 }
 
-function isSafeRoleOrPath(value: string): boolean {
-  if (value.length > 200 && !value.startsWith("/")) {
-    return false;
-  }
-  if (value.includes("?") || value.includes("@") || value.includes("://")) {
-    try {
-      const url = new URL(value, "https://app.example.test");
-      if (url.username || url.password || url.search || url.hash) {
-        return false;
-      }
-      return url.pathname.startsWith("/");
-    } catch {
-      return false;
+function assertMetadataBytes(value: unknown): void {
+  try {
+    if (JSON.stringify(value).length > MAX_METADATA_BYTES) {
+      throw new AuditValidationError("Metadata audit terlalu besar.");
     }
+  } catch (error) {
+    if (error instanceof AuditValidationError) {
+      throw error;
+    }
+    throw new AuditValidationError("Metadata audit tidak boleh circular.");
   }
-  return ROLE_OR_PATH.test(value) || value.startsWith("/");
 }
 
 function assertMetadataShape(
@@ -243,7 +239,10 @@ function assertSafeMetadataValue(value: unknown): void {
     return;
   }
   if (typeof value === "string") {
-    if (textContainsSensitiveData(value)) {
+    if (
+      textContainsSensitiveData(value) ||
+      redactValue(value, { truncate: false }) !== value
+    ) {
       throw new AuditValidationError(
         "Metadata audit tidak boleh memuat token, kredensial, atau isi pesan.",
       );

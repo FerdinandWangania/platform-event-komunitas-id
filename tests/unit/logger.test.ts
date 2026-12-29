@@ -1,8 +1,14 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { hashValueForLog, sha256Hex } from "@/lib/crypto";
 import { resetEnvCache } from "@/lib/env";
 import { createLogger } from "@/lib/logger";
-import { isSensitiveFieldName, redactText } from "@/lib/redact";
+import {
+  isSensitiveFieldName,
+  redactText,
+  redactValue,
+  textContainsSensitiveData,
+} from "@/lib/redact";
 import { validEnv } from "../helpers/env-fixture";
 
 function secret(): string {
@@ -88,7 +94,7 @@ describe("logger terstruktur", () => {
       ticketType: "reguler",
       ticket_type_id: "tt_1",
       statusCode: 200,
-      errorCode: "none",
+      errorCode: "NONE",
       eventName: "Konser Komunitas",
       fileName: "poster.png",
       signature,
@@ -124,6 +130,7 @@ describe("logger terstruktur", () => {
     expect(text).toContain("tt_1");
     expect(text).toContain("Konser Komunitas");
     expect(text).toContain("poster.png");
+    expect(text).toContain("NONE");
     expect(isSensitiveFieldName("ticketToken")).toBe(true);
     expect(isSensitiveFieldName("APIKey")).toBe(true);
     expect(isSensitiveFieldName("tokenCount")).toBe(false);
@@ -167,6 +174,58 @@ describe("logger terstruktur", () => {
     expect(text).toContain('"type":"Buffer"');
   });
 
+  it("email di akhir kalimat dan sebelum tanda baca tetap diredaksi", () => {
+    const email = "peserta@example.test";
+    for (const sample of [
+      `hubungi ${email}.`,
+      `hubungi ${email}, lalu lanjut`,
+      `hubungi ${email};`,
+      `(${email})`,
+      `${email}!`,
+      `${email}?`,
+    ]) {
+      const text = redactText(sample);
+      expect(text).not.toContain(email);
+      expect(text).toContain("[email disembunyikan]");
+    }
+    expect(textContainsSensitiveData(`catatan ${email}.`)).toBe(true);
+    expect(redactText("tulis ke budi@example.com.")).not.toContain(
+      "budi@example.com",
+    );
+    expect(redactText("arsip budi@example.com_backup")).not.toContain(
+      "budi@example.com",
+    );
+  });
+
+  it("Cookie, Authorization, dan password berkutip diredaksi utuh", () => {
+    const cookie = "theme=dark; session=x; sid=y";
+    const quoted = redactText(`password: "a b c" dan password='a b'`);
+    const header = redactText(
+      `Cookie: ${cookie} Set-Cookie: sid=abc Authorization: Bearer tok123`,
+    );
+    expect(quoted).not.toContain("a b c");
+    expect(quoted).not.toContain("a b");
+    expect(header).not.toContain("theme=dark");
+    expect(header).not.toContain("session=x");
+    expect(header).not.toContain("sid=y");
+    expect(header).not.toContain("sid=abc");
+    expect(header).not.toContain("tok123");
+  });
+
+  it("fileName dan eventName dipindai, errorCode memakai pola ketat", () => {
+    const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig";
+    const { logger, output } = memoryLogger("debug");
+    logger.info("diagnostik", {
+      fileName: jwt,
+      eventName: "hubungi 081234567890",
+      errorCode: "not found",
+    });
+    const text = output();
+    expect(text).not.toContain(jwt);
+    expect(text).not.toContain("081234567890");
+    expect(text).not.toContain("not found");
+  });
+
   it("JWT, URL mysql, dan query api_key relatif ikut diredaksi", () => {
     const jwt =
       "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIn0.signature";
@@ -179,6 +238,60 @@ describe("logger terstruktur", () => {
     expect(text).not.toContain("sandi");
     expect(text).not.toContain(relative.split("api_key=")[1] ?? "missing");
     expect(text).not.toContain("rahasia");
+
+    const token = secret();
+    const otp = secret();
+    const redis = "rediss://user:sandi-redis@localhost:6379/0";
+    const mongo = "mongodb+srv://user:sandi-mongo@cluster.example.test/db";
+    const extra = redactText(
+      `/callback?user_token=${token} user_otp: ${otp} ${redis} ${mongo}`,
+    );
+    expect(extra).not.toContain(token);
+    expect(extra).not.toContain(otp);
+    expect(extra).not.toContain("sandi-redis");
+    expect(extra).not.toContain("sandi-mongo");
+
+    const password = secret();
+    const refresh = secret();
+    const client = secret();
+    const prefixed = redactText(
+      `user_password=${password} refresh_token=${refresh} client_secret=${client}`,
+    );
+    expect(prefixed).not.toContain(password);
+    expect(prefixed).not.toContain(refresh);
+    expect(prefixed).not.toContain(client);
+  });
+
+  it("JWT berulang eyJ- selesai linear dan nilai biner/bigint aman", () => {
+    const long = "eyJ-".repeat(16_000);
+    const started = Date.now();
+    const redacted = redactText(long);
+    expect(Date.now() - started).toBeLessThan(250);
+    expect(redacted.length).toBeLessThan(4100);
+
+    const { logger, output } = memoryLogger("debug");
+    logger.info("biner", {
+      count: BigInt(12),
+      bytes: new Uint8Array([1, 2, 3, 4]),
+    });
+    const text = output();
+    expect(text).toContain('"count":"12"');
+    expect(text).toContain('"type":"Uint8Array"');
+    expect(text).not.toContain("[circular]");
+    expect(text).not.toContain('"0":1');
+  });
+
+  it("fileName yang tidak aman di-hash dengan HMAC, bukan SHA-256", () => {
+    const name = "Nama Peserta Rahasia.pdf";
+    const { logger, output } = memoryLogger("debug");
+    logger.info("berkas", { fileName: name });
+    const text = output();
+    expect(text).not.toContain(name);
+    expect(text).toContain(hashValueForLog(name));
+    expect(text).not.toContain(sha256Hex(name));
+    expect(redactValue({ ticketTypeId: "budi@example.com." })).toEqual({
+      ticketTypeId: "[email disembunyikan].",
+    });
   });
 
   it("telepon Indonesia diredaksi tanpa merusak UUID atau angka panjang", () => {
@@ -223,6 +336,14 @@ describe("logger terstruktur", () => {
     expect(redacted).toContain("[dipotong]");
   });
 
+  it("teks 64k tanpa spasi yang berakhiran @ tetap cepat", () => {
+    const long = `${"a".repeat(63_999)}@`;
+    const started = Date.now();
+    const redacted = redactText(long);
+    expect(Date.now() - started).toBeLessThan(250);
+    expect(redacted.length).toBeLessThan(4100);
+  });
+
   it("baris log membatasi jumlah field dan elemen array", () => {
     const { logger, output } = memoryLogger("info");
     const fields: Record<string, unknown> = {};
@@ -251,12 +372,13 @@ describe("logger terstruktur", () => {
     ).toBe(true);
   });
 
-  it("input di atas 64k dipotong sebelum redaksi tanpa membocorkan pecahan", () => {
+  it("input di atas 64k diganti penanda tanpa membocorkan pecahan", () => {
     const email = `user.${secret()}@example.test`;
-    const text = redactText(`${"a".repeat(63_990)}${email}${"b".repeat(100)}`);
+    const raw = `${"a".repeat(63_990)}${email}${"b".repeat(100)}`;
+    const text = redactText(raw);
+    expect(text).toBe(`[teks terlalu panjang: ${raw.length} karakter]`);
     expect(text).not.toContain(email);
     expect(text).not.toContain("user.");
-    expect(text.length).toBeLessThan(4100);
   });
 
   it("rahasia yang memotong batas 4000 tetap diredaksi sebelum dipotong", () => {

@@ -1,4 +1,4 @@
-import { hashEmailForLog, sha256Hex } from "@/lib/crypto";
+import { hashEmailForLog, hashValueForLog } from "@/lib/crypto";
 
 /**
  * Redaksi terpusat untuk log dan pemeriksaan audit.
@@ -57,7 +57,7 @@ const SAFE_FIELD_NAMES = new Set([
 ]);
 
 const EMAIL_IN_TEXT =
-  /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}(?![A-Z0-9._%+-])/gi;
+  /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 
 const REDACTION_MARKERS = [
   REDACTED,
@@ -75,21 +75,36 @@ const UUID_IN_TEXT =
 const PHONE_IN_TEXT =
   /(?<![0-9A-Za-z])(?:\+62[ -]?|62|0)8(?:[ -]?\d){7,12}\d(?![0-9A-Za-z])/g;
 
-const JWT_IN_TEXT = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g;
+const JWT_IN_TEXT =
+  /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{1,512}\.[A-Za-z0-9_-]{1,512}\.[A-Za-z0-9_-]{1,512}(?![A-Za-z0-9_-])/g;
 
 const AUTH_SCHEME_IN_TEXT = /\b((?:bearer|basic)\s+)[a-z0-9._\-+=\/]+/gi;
 
-const URL_IN_TEXT = /(?:https?|mysql|redis|mongodb):\/\/[^\s"'<>]+/gi;
+const URL_IN_TEXT = /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,32}:\/\/[^\s"'<>]+/gi;
 
 const PG_URL_IN_TEXT = /postgres(?:ql)?(?::\/\/|%3A%2F%2F)[^\s"'<>]+/gi;
 
 const EMBEDDED_JSON =
   /\{(?:[^{}]|\{[^{}]*\})*\}|\[(?:[^\[\]]|\[[^\[\]]*\])*\]/g;
 
-const SECRET_ASSIGNMENT =
-  /(^|[\s,;?&()])((?:password|passwd|pwd|passcode|otp|pin|cookie|set-cookie|authorization|x-api-key|api[_-]?key|access[_-]?token|tokens?|signatures?|sigs?|codes?|tickets?|secrets?|keys?)\s*[:=]\s*)(?:(?:bearer|basic)\s+)?[^\s,;)]+/gi;
+const SECRET_KEY =
+  "(?:[A-Za-z0-9]*[_-])?(?:password|passwd|pwd|passcode|otp|pin|cookie|set-cookie|authorization|x-api-key|api[_-]?key|access[_-]?token|tokens?|signatures?|sigs?|codes?|tickets?|secrets?|keys?)";
+
+const HEADER_SECRET_LINE =
+  /(^|[\r\n\s])((?:cookie|set-cookie|authorization)\s*:\s*)[^\r\n]*/gi;
+
+const SECRET_ASSIGNMENT_QUOTED = new RegExp(
+  `(^|[\\s,;?&()])(${SECRET_KEY}\\s*[:=]\\s*)(["'])(?:\\\\.|(?!\\3).)*\\3`,
+  "gi",
+);
+
+const SECRET_ASSIGNMENT = new RegExp(
+  `(^|[\\s,;?&()])(${SECRET_KEY}\\s*[:=]\\s*)(?:(?:bearer|basic)\\s+)?[^\\s,;)]+`,
+  "gi",
+);
 
 const SAFE_CODE = /^[A-Za-z0-9_.-]{1,32}$/;
+const SAFE_ERROR_CODE = /^[A-Z][A-Z0-9_]{1,63}$/;
 const SAFE_FILE_NAME = /^[A-Za-z0-9._-]{1,64}$/;
 const SAFE_EVENT_NAME = /^[\p{L}\p{N} .,'-]{1,80}$/u;
 
@@ -132,7 +147,10 @@ export function redactValue(
 }
 
 export function redactText(text: string): string {
-  return truncateLoggedText(redactSensitiveText(text, true));
+  if (text.length > MAX_INPUT_LENGTH) {
+    return `[teks terlalu panjang: ${text.length} karakter]`;
+  }
+  return truncateLoggedText(redactSensitiveText(text));
 }
 
 export function isSafeDiagnosticValue(name: string, value: unknown): boolean {
@@ -147,7 +165,7 @@ export function isSafeDiagnosticValue(name: string, value: unknown): boolean {
   if (normalized === "errorcode") {
     return (
       (typeof value === "number" && Number.isFinite(value)) ||
-      (typeof value === "string" && SAFE_CODE.test(value))
+      (typeof value === "string" && SAFE_ERROR_CODE.test(value))
     );
   }
   if (normalized === "tickettype" || normalized === "tickettypeid") {
@@ -162,9 +180,8 @@ export function isSafeDiagnosticValue(name: string, value: unknown): boolean {
   return false;
 }
 
-function redactSensitiveText(text: string, capInput = false): string {
-  let output = capInput ? capRawInput(text) : text;
-  output = decodePercentEncodedUrls(output);
+function redactSensitiveText(text: string): string {
+  let output = decodePercentEncodedUrls(text);
   output = redactEmbeddedJson(output);
   output = output.replace(PG_URL_IN_TEXT, "[url disembunyikan]");
   output = output.replace(URL_IN_TEXT, (url) => stripUrlQuery(url));
@@ -173,20 +190,18 @@ function redactSensitiveText(text: string, capInput = false): string {
   output = output.replace(JWT_IN_TEXT, REDACTED);
   output = output.replace(AUTH_SCHEME_IN_TEXT, `$1${REDACTED}`);
   output = output.replace(
+    HEADER_SECRET_LINE,
+    (_match, lead: string, prefix: string) => `${lead}${prefix}${REDACTED}`,
+  );
+  output = output.replace(
+    SECRET_ASSIGNMENT_QUOTED,
+    (_match, lead: string, prefix: string) => `${lead}${prefix}${REDACTED}`,
+  );
+  output = output.replace(
     SECRET_ASSIGNMENT,
     (_match, lead: string, prefix: string) => `${lead}${prefix}${REDACTED}`,
   );
   return output;
-}
-
-function capRawInput(text: string): string {
-  if (text.length <= MAX_INPUT_LENGTH) {
-    return text;
-  }
-  const cut = text.slice(0, MAX_INPUT_LENGTH);
-  const dropped = dropTrailingFragment(cut);
-  // Tanpa spasi, seluruh potongan bisa berupa pecahan rahasia.
-  return dropped.length < cut.length ? dropped : "";
 }
 
 function truncateLoggedText(text: string): string {
@@ -240,7 +255,7 @@ function redactUnknown(
   }
 
   if (typeof value === "string") {
-    return truncate ? redactText(value) : redactSensitiveText(value, false);
+    return truncate ? redactText(value) : redactSensitiveText(value);
   }
 
   if (typeof value === "number" || typeof value === "boolean") {
@@ -257,6 +272,10 @@ function redactUnknown(
 
   if (typeof Buffer !== "undefined" && Buffer.isBuffer(value)) {
     return { type: "Buffer", length: value.length };
+  }
+
+  if (value instanceof Uint8Array) {
+    return { type: "Uint8Array", length: value.length };
   }
 
   if (typeof value !== "object") {
@@ -321,17 +340,30 @@ function redactUnknown(
 }
 
 function sanitizeDiagnosticValue(name: string, value: unknown): unknown {
+  const normalized = normalizeFieldName(name);
+  if (typeof value === "string") {
+    const scanned = redactText(value);
+    const sensitive = scanned !== value || textContainsSensitiveData(value);
+    if (sensitive || !isSafeDiagnosticValue(name, value)) {
+      if (normalized === "filename" || normalized === "eventname") {
+        return safeValueHash(value);
+      }
+      return sensitive ? scanned : REDACTED;
+    }
+    return scanned;
+  }
   if (isSafeDiagnosticValue(name, value)) {
     return value;
   }
-  const normalized = normalizeFieldName(name);
-  if (
-    (normalized === "filename" || normalized === "eventname") &&
-    typeof value === "string"
-  ) {
-    return sha256Hex(value);
-  }
   return REDACTED;
+}
+
+function safeValueHash(value: string): string {
+  try {
+    return hashValueForLog(value);
+  } catch {
+    return REDACTED;
+  }
 }
 
 function redactError(
@@ -342,7 +374,7 @@ function redactError(
 ): Record<string, unknown> {
   const redact = truncate
     ? redactText
-    : (value: string) => redactSensitiveText(value, false);
+    : (value: string) => redactSensitiveText(value);
   const output: Record<string, unknown> = {
     name: safeRead(() => error.name, "Error"),
     message: redact(safeRead(() => error.message, "")),
