@@ -20,6 +20,7 @@
 | 0.2 | 2026-12-30 | Penyesuaian ke demo portofolio open source; penyelesaian 13 konflik pada ARD-001 bagian 19.2; penetapan stack dan persetujuan seluruh usulan ARD-001. Referensi historis ke ADR-001 v0.1 dijadikan teks biasa karena file v0.1 tidak ada di repository. |
 | 0.2 | 2026-12-30 | Penambahan keputusan implementasi Sprint 0 dari US-003 (PR #70) pada bagian 3.13 dan pertanyaan terbuka tentang retensi audit log pada bagian 8; tanpa menaikkan versi. |
 | 0.2 | 2026-12-30 | Penambahan keputusan implementasi US-006 (PR #72) pada bagian 3.13: role database, mode demo, PAYMENT_MODE, health check, migration manual, CSP sementara, dan variabel koneksi database; tanpa menaikkan versi. |
+| 0.2 | 2026-12-30 | Klarifikasi implementasi PR #72: `PAYMENT_MODE` default `sandbox`; `DIRECT_DATABASE_URL` hanya untuk migration manual dan tidak diisi di Vercel; risiko `/api/health` tanpa rate limit dicatat. |
 
 Pada 2026-12-29, proyek berubah arah dari private beta production menjadi demo portofolio open source karena biaya production tidak terjangkau bagi owner. Biaya pilot diperkirakan sekitar Rp4–9 juta. Selain itu, split payment melalui Xendit xenPlatform akan dikenai biaya **USD 10.000 sekali bayar ditambah USD 7.500 per bulan mulai 1 Februari 2027**. Proyek kini dibangun sebagai demo yang lengkap secara teknis, berjalan dengan biaya Rp0, dan dapat dijalankan sendiri oleh orang lain dari GitHub.
 
@@ -342,11 +343,11 @@ Keputusan implementasi tambahan berikut diterima pada **2026-12-30**, berdasarka
 4. **Role database:** role aplikasi belum dipisah dari role pemilik database. Policy RLS wajib ditambahkan di PR yang memisahkan role tersebut.
 5. **Banner demo:** banner demo hanya muncul jika `APP_ENV=demo`.
 6. **Syarat mode demo:** `APP_BASE_URL` wajib HTTPS, `TRUSTED_PROXY=true`, dan `TRUSTED_PROXY_HOPS=1`.
-7. **Mode pembayaran:** `PAYMENT_MODE` yang kosong di demo dianggap `sandbox`; nilai `production`/`live` ditolak.
-8. **Health check:** memakai klien database terpisah dengan timeout 2,5 detik.
+7. **Mode pembayaran:** `PAYMENT_MODE` default `sandbox` jika kosong; nilai `production`/`live` ditolak pada mode demo.
+8. **Health check:** memakai klien database terpisah dengan timeout 2,5 detik. Endpoint publik ini belum memiliki rate limit; risiko pemakaian koneksi dan log dicatat di panduan deploy serta runbook.
 9. **Migration remote:** migration ke Supabase dijalankan manual oleh owner; CI dan Vercel tidak boleh menjalankan migration ke database remote.
 10. **Content Security Policy (sementara):** CSP masih mengizinkan `unsafe-inline` dan `unsafe-eval` karena App Router belum memakai nonce. Ini utang keamanan yang harus ditutup sebelum rilis demo (review Security, Sprint 14).
-11. **Koneksi database:** `DIRECT_DATABASE_URL` dipakai untuk migration, sedangkan `DATABASE_URL` memakai pooler Supabase port 6543 dengan `prepare: false`.
+11. **Koneksi database:** `DIRECT_DATABASE_URL` hanya untuk migration manual dari komputer owner dan tidak diisi di Vercel, sedangkan `DATABASE_URL` memakai pooler Supabase port 6543 dengan `prepare: false`.
 
 ## 4. Invariant Sistem
 

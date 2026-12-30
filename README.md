@@ -1,6 +1,6 @@
 # Platform Event Komunitas Indonesia
 
-Proyek portofolio open source untuk membantu komunitas Indonesia mengelola event. Repository ini memakai Next.js App Router, TypeScript, PostgreSQL, dan Drizzle. Saat ini fondasi yang sudah ada: halaman awal, struktur folder, lint, test, CI, database lokal, migration, logger aman, audit log, dan rate limiting dasar.
+Proyek portofolio open source untuk membantu komunitas Indonesia mengelola event. Repository ini memakai Next.js App Router, TypeScript, PostgreSQL, dan Drizzle. Saat ini fondasi yang sudah ada: halaman awal, struktur folder, lint, test, CI, database lokal, migration, logger aman, audit log, rate limiting dasar, health check, dan penanda demo.
 
 Dokumen produk dan arsitektur ada di folder [`docs/`](docs/).
 
@@ -18,7 +18,7 @@ Dokumen produk dan arsitektur ada di folder [`docs/`](docs/).
 - **Docker** dan **Docker Compose**, untuk PostgreSQL dan Mailpit di komputer sendiri.
 - Git
 
-Layanan berbayar **belum dibutuhkan**. Deployment ke hosting gratis dikerjakan pada story berikutnya.
+Layanan berbayar **tidak dipakai**. Deploy awal ke Vercel Hobby dan Supabase Free dijelaskan di [`docs/deploy-vercel-supabase.md`](docs/deploy-vercel-supabase.md). Jika demo bermasalah, lihat [`docs/runbook.md`](docs/runbook.md).
 
 ## Apa itu migration, dan mengapa Drizzle?
 
@@ -130,6 +130,16 @@ Mutasi berbasis cookie diperiksa Origin-nya terhadap `APP_BASE_URL`. Pemeriksaan
 
 Setelah menarik perubahan ini, jalankan `npm run db:migrate` dan `npm run db:migrate:test` lagi supaya tabel baru terbentuk.
 
+## Health check, banner demo, dan header keamanan
+
+`GET /api/health` memeriksa koneksi database. Database hidup menjawab 200. Database mati atau timeout menjawab 503. Respons hanya berisi `status` dan `database`, tanpa URL atau password. Header `Cache-Control: no-store` mencegah cache. Endpoint ini publik dan belum memiliki rate limit; gunakan untuk pengecekan manual, bukan polling dengan interval rapat.
+
+Jika `APP_ENV=demo`, semua halaman menampilkan banner **Demo — tidak menerima uang sungguhan**. `PAYMENT_MODE` otomatis bernilai `sandbox` jika kosong; demo publik menolak `production` atau `live`.
+
+Header `Content-Security-Policy`, `Referrer-Policy: no-referrer`, dan `X-Content-Type-Options: nosniff` dipasang di `next.config.ts`.
+
+Migration ke Supabase dijalankan manual dari komputer sendiri. CI menolak migration ke database remote. `DIRECT_DATABASE_URL` hanya untuk migration manual dan tidak perlu diisi di Vercel.
+
 ## Integration test
 
 Unit test tidak membutuhkan database:
@@ -180,7 +190,7 @@ CI GitHub Actions menjalankan install dari lockfile, lint, typecheck, unit test,
 | `src/lib/`           | Helper bersama, termasuk validasi environment dengan Zod.                                                                                                                                                                   |
 | `src/components/`    | Komponen UI bersama.                                                                                                                                                                                                        |
 | `tests/`             | Unit test, integration test, e2e, dan fixture.                                                                                                                                                                              |
-| `docs/`              | PRD, ARD, ADR, backlog, dan rencana sprint.                                                                                                                                                                                 |
+| `docs/`              | PRD, ARD, ADR, backlog, rencana sprint, panduan deploy, dan runbook.                                                                                                                                                        |
 | `public/`            | File statis.                                                                                                                                                                                                                |
 | `scripts/`           | Skrip migration, serta seed, reset demo, dan worker pada story berikutnya.                                                                                                                                                  |
 | `drizzle/`           | File migration SQL dan catatan Drizzle.                                                                                                                                                                                     |

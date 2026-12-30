@@ -10,6 +10,7 @@ import {
 import { loadEnvFiles } from "../src/lib/load-env-files";
 import { sanitizeMigrationError } from "../src/lib/sanitize-migration-error";
 import { createPostgresClient } from "../src/db/client";
+import { assertMigrationsAllowedInThisProcess } from "../src/lib/migrate-guard";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 process.chdir(projectRoot);
@@ -18,6 +19,7 @@ let activeConnectionString: string | undefined;
 
 async function main(): Promise<void> {
   loadEnvFiles(projectRoot);
+  assertMigrationsAllowedInThisProcess();
 
   let connectionString: string | undefined;
   let client: ReturnType<typeof createPostgresClient> | undefined;

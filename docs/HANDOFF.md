@@ -1,6 +1,6 @@
 # HANDOFF: Platform Event Komunitas Indonesia
 
-> Foto kondisi proyek pada **2026-12-30, pukul 07.46 (UTC+8)**, berdasarkan `main` commit [`aa1ce45`](https://github.com/FerdinandWangania/platform-event-komunitas-id/commit/aa1ce45aca39f124a7cf96248989ad5ec882ceea) dan data GitHub. **Selalu cek GitHub lagi sebelum bekerja**, karena status dapat berubah. Perbarui file ini setiap kali pekerjaan berpindah tangan.
+> Foto kondisi proyek pada **2026-12-30**, berdasarkan `main` commit [`346ccb6`](https://github.com/FerdinandWangania/platform-event-komunitas-id/commit/346ccb6a5337fdc9989b45848b43b65060e5229d) setelah PR #73 dan status PR #72 di GitHub. **Selalu cek GitHub lagi sebelum bekerja**, karena status dapat berubah. Perbarui file ini setiap kali pekerjaan berpindah tangan.
 
 ## 1. Ringkasan proyek
 
@@ -24,13 +24,13 @@
 
 Setelah Sprint 0, Sprint 1 berurutan: [US-005 #6](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/6) antrean job → [US-008 #9](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/9) pemicu job → [US-010 #11](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/11) login magic link → [US-007 #8](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/8) instrumentasi produk.
 
-PR tambahan yang sudah merged: [PR #68](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/68), menambahkan knowledge graph Graphify ke repository.
+PR tambahan yang sudah merged: [PR #68](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/68), menambahkan knowledge graph Graphify ke repository, dan [PR #73](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/73), menyinkronkan dokumen Sprint 0 dan HANDOFF.
 
 ### PR yang masih terbuka
 
 | PR | Konten | Menunggu apa |
 | --- | --- | --- |
-| [#72](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/72) | Draft US-006: `GET /api/health`, banner demo, security headers, validasi env demo, migration `0003`, panduan `docs/deploy-vercel-supabase.md` dan `docs/runbook.md` (belum ada di `main`) | CI hijau. Belum ada review tercatat di GitHub. Menunggu review QA dan Security, perubahan dari draft, dan merge oleh Dinand. Menurut deskripsi PR, belum ada akun Vercel/Supabase atau deployment; Dinand melakukan deploy dan checklist manual sendiri. Role database aplikasi belum dipisah dari role pemilik. |
+| [#72](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/72) | US-006 (siap review, bukan draft): `GET /api/health`, banner demo, security headers, validasi env demo (`PAYMENT_MODE` default `sandbox`), migration `0003`, panduan `docs/deploy-vercel-supabase.md` dan `docs/runbook.md` | CI hijau untuk commit terbaru. Review QA & Security asisten AI tercatat di komentar PR; tidak ada blocker kode yang tersisa. Menunggu keputusan dan merge Dinand, lalu checklist deploy manual Vercel/Supabase dan penutupan issue #7 secara manual. Role database aplikasi belum dipisah dari role pemilik. |
 | [#24](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/24) | Dependabot: TypeScript 5.9.3 → 7.1.2 (**major**) | CI **gagal**. Menunggu keputusan Dinand; jangan merge tanpa evaluasi. |
 | [#34](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/34) | Dependabot: ESLint 9.39.5 → 10.17.0 (**major**) | CI hijau, tetapi upgrade major tetap perlu evaluasi kompatibilitas dan keputusan Dinand. |
 | [#37](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/37) | Dependabot: @types/node 22 → 26.6.12 (**major**) | CI hijau. Baseline proyek adalah Node.js 22; perlu evaluasi dan keputusan Dinand. |
@@ -45,11 +45,11 @@ PR tambahan yang sudah merged: [PR #68](https://github.com/FerdinandWangania/pla
 
 ### Ketidaksesuaian dokumen yang sudah diketahui
 
-- HANDOFF ini beserta pembaruan ADR bagian 3.13 dan 8 serta ARD bagian 20.3 (keputusan US-003) dibuat sebagai salinan lokal dan **belum ada di `main` GitHub** saat pemeriksaan. Masukkan melalui PR.
+- Pembaruan ADR bagian 3.13/8, ARD bagian 20.3, dan HANDOFF ini sudah masuk ke `main` melalui PR #73. PR #72 menambahkan klarifikasi default `PAYMENT_MODE` dan cakupan `DIRECT_DATABASE_URL`.
 - ADR bagian 8 masih menyebut MIT sebagai usulan, padahal repository sudah memakai lisensi MIT. ARD bagian 20.3 dan PRD bagian 16 juga masih memuat beberapa item yang sudah diputuskan.
 - Rencana memakai docker-compose dengan `app`, `worker`, `db`, dan `mailpit`. Di `main`, baru `db` dan `mailpit` yang tersedia; `app` dan `worker` ditambahkan pada story self-host berikutnya.
 - ADR menyebut `npm run db:seed` dan Playwright, tetapi script `db:seed` dan dependensi Playwright belum ada di `package.json`.
-- Graph `graphify-out/` di repository belum diperbarui setelah US-002 dan US-003 (lihat bagian Graphify).
+- Graph `graphify-out/` sudah diperbarui di PR #72 dari commit kode `ba62eab`; graph hanya mencakup kode dan belum `docs/`.
 
 ## 3. Peta dokumen
 
@@ -144,7 +144,7 @@ Jalankan perintah dari akar repository. Windows PowerShell memakai sintaks berbe
 
 ## 8. Graphify
 
-Graphify adalah peta kode (knowledge graph): hubungan antarfile dan fungsi, dampak perubahan, serta tes terkait. Layanan Graphify terhubung ke workspace Dinand `ferdinand-s-workspace-a663f9`; indeks repository berstatus siap saat diperiksa.
+Graphify adalah peta kode (knowledge graph): hubungan antarfile dan fungsi, dampak perubahan, serta tes terkait. Layanan Graphify terhubung ke workspace Dinand `ferdinand-s-workspace-a663f9`; indeks repository berstatus siap saat diperiksa. Pada sesi PR #72, Graphify MCP tidak terkonfigurasi di OpenCode, sehingga graph diperbarui dan dibaca lewat CLI lokal `graphifyy`.
 
 **Jika Graphify MCP tersedia**, gunakan (nama tool dapat sedikit berbeda tergantung klien):
 
@@ -163,15 +163,15 @@ Graphify adalah peta kode (knowledge graph): hubungan antarfile dan fungsi, damp
 - `graphify-out/graph.html`: tampilan interaktif di browser.
 - `.graphifyignore`: file yang dilewati; juga menyesuaikan `.gitattributes`, `.gitignore`, konfigurasi lint/format, dan README.
 
-Graph di repository dibuat dari commit `9e6fbc73` (setelah US-001), jadi **sudah usang**. Graph hanya mencakup kode, belum `docs/`. Buat ulang sesuai README:
+Graph di repository sudah diperbarui lewat CLI lokal `graphifyy` (termasuk ekstraksi SQL) dari commit kode `ba62eab`: 593 node, 1.087 edge, 46 komunitas. Graph hanya mencakup kode, belum `docs/`. Perbarui lagi setelah kode berubah:
 
 ```bash
-python3 -m pip install graphifyy
+python3 -m pip install "graphifyy[sql]"
 GRAPHIFY_BACKEND=none graphify extract . --code-only
 GRAPHIFY_BACKEND=none graphify cluster-only . --no-label
 ```
 
-**Memori Graphify:** 9 catatan keputusan proyek disimpan sebelumnya: ruang lingkup, stack, kuota, biaya platform, refund, auth, token tiket/privasi, alur kerja, dan konvensi GitHub Issues. Awalnya Dinand diminta menyetujuinya di [Memory Graphify](https://app.graphify.com/ferdinand-s-workspace-a663f9/memory?repo=e5586f6d-265c-4a77-b859-ff1ef1d19d4c). Saat diperiksa untuk handoff ini, beberapa catatan tersebut sudah terbit otomatis dan statistik Graphify menunjukkan 0 catatan menunggu review, meskipun masih ada catatan berstatus kandidat. Status masing-masing dari 9 catatan tidak diverifikasi satu per satu. Jika memori berbeda dari dokumen, utamakan `docs/` dan tanyakan kepada Dinand.
+**Memori Graphify:** 9 catatan keputusan proyek disimpan sebelumnya: ruang lingkup, stack, kuota, biaya platform, refund, auth, token tiket/privasi, alur kerja, dan konvensi GitHub Issues. Awalnya Dinand diminta menyetujuinya di [Memory Graphify](https://app.graphify.com/ferdinand-s-workspace-a663f9/memory?repo=e5586f6d-265c-4a77-b859-ff1ef1d19d4c). Saat diperiksa untuk handoff ini, beberapa catatan tersebut sudah terbit otomatis dan statistik Graphify menunjukkan 0 catatan menunggu review, meskipun masih ada catatan berstatus kandidat. Status masing-masing dari 9 catatan tidak diverifikasi satu per satu. Jika memori berbeda dari dokumen, utamakan `docs/` dan tanyakan kepada Dinand. Memori Graphify belum diperbarui pada sesi PR #72 karena MCP tidak tersedia; setelah MCP terhubung, catat keputusan default `PAYMENT_MODE=sandbox` dan larangan `DIRECT_DATABASE_URL` di Vercel.
 
 ## 9. Riwayat keputusan penting
 

@@ -245,6 +245,9 @@ describe("validasi environment", () => {
       parseEnv(
         validEnv({
           APP_ENV: "demo",
+          APP_BASE_URL: "https://demo.example.test",
+          TRUSTED_PROXY: "true",
+          TRUSTED_PROXY_HOPS: "1",
           DATABASE_URL: `${remote}?sslmode=verify-ca`,
         }),
       ).APP_ENV,

@@ -20,7 +20,8 @@
     "test:startup": "tsx scripts/smoke-invalid-env.ts",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:migrate:test": "tsx scripts/migrate.ts --test",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "check:repo": "tsx scripts/check-repo-hygiene.ts"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",

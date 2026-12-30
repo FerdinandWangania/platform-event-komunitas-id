@@ -1,0 +1,71 @@
+# Runbook operasional demo
+
+Panduan singkat jika demo publik bermasalah. Jangan menaruh password atau connection string di tiket, chat, atau commit.
+
+## 1. Proyek Supabase dijeda
+
+Paket Free menjeda proyek setelah sekitar 1 minggu tanpa aktivitas.
+
+Tanda:
+
+- Halaman Vercel terbuka, tetapi `/api/health` menjawab 503
+- JSON health: `{"status":"degraded","database":"down"}`
+
+Langkah:
+
+1. Buka dashboard Supabase.
+2. Jika proyek berstatus paused, pilih **Restore** atau **Resume**.
+3. Tunggu sampai database siap.
+4. Buka lagi `/api/health`. Harus 200 dan `database: up`.
+5. Buka halaman awal. Banner demo harus tetap tampil.
+
+Health check tidak menyimpan cache. Setelah database hidup, request berikutnya langsung membaca kondisi baru.
+
+## 2. Menjalankan ulang migration
+
+Migration dijalankan **manual dari komputer Anda**, bukan dari CI dan bukan dari build Vercel.
+
+1. Pastikan proyek Supabase tidak dijeda.
+2. Di komputer, isi `DIRECT_DATABASE_URL` dengan koneksi langsung atau session pooler, plus `sslmode=verify-full`.
+3. Isi `DATABASE_CA_CERT` atau `DATABASE_CA_CERT_PATH`.
+4. Jalankan:
+
+```bash
+npm run db:migrate
+```
+
+5. Jika perintah menulis `Migration selesai.`, buka `/api/health` lagi.
+
+Jangan memakai URL pooler transaksi (port 6543) untuk migration.
+
+Jika CI atau Vercel mencoba migration ke host remote, proses itu ditolak. Itu disengaja.
+
+## 3. Mengembalikan deploy Vercel yang rusak
+
+Jika deploy baru membuat halaman error:
+
+1. Buka proyek di Vercel.
+2. Masuk ke **Deployments**.
+3. Cari deploy sebelumnya yang masih sehat.
+4. Pilih **Promote to Production** atau **Rollback** pada deploy itu.
+5. Buka URL production dan `/api/health`.
+
+Rollback Vercel hanya mengembalikan kode aplikasi. Rollback itu **tidak** membatalkan migration database. Jika migration baru merusak data, pulihkan database dari backup manual Supabase, atau buat ulang schema dengan migration pada database kosong lalu seed saat seed sudah tersedia.
+
+## 4. Health check
+
+- Database hidup: HTTP 200, `status=ok`, `database=up`
+- Database mati atau timeout: HTTP 503, `status=degraded`, `database=down`
+- Header: `Cache-Control: no-store`
+- Respons tidak boleh memuat URL database, host, password, atau stack trace
+
+Timeout query sekitar 2,5 detik, di bawah batas durasi fungsi Vercel.
+
+Endpoint ini publik dan belum memiliki rate limit. Setiap panggilan membuka koneksi database singkat. Gunakan `/api/health` untuk pengecekan setelah restore atau migration, bukan polling dengan interval rapat, agar kuota koneksi paket gratis tidak cepat habis.
+
+## 5. Yang tidak boleh dilakukan
+
+- Jangan commit file `.env`, `.env.local`, atau folder `.vercel`
+- Jangan menaruh secret di `NEXT_PUBLIC_`
+- Jangan memakai kredensial pembayaran production di demo
+- Jangan menjalankan tes destruktif ke Supabase dari GitHub Actions
