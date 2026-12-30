@@ -1,6 +1,6 @@
 # Platform Event Komunitas Indonesia
 
-Proyek portofolio open source untuk membantu komunitas Indonesia mengelola event. Repository ini memakai Next.js App Router, TypeScript, PostgreSQL, dan Drizzle. Saat ini fondasi yang sudah ada: halaman awal, struktur folder, lint, test, CI, database lokal, migration, logger aman, audit log, rate limiting dasar, health check, dan penanda demo.
+Proyek portofolio open source untuk membantu komunitas Indonesia mengelola event. Repository ini memakai Next.js App Router, TypeScript, PostgreSQL, dan Drizzle. Saat ini fondasi yang sudah ada: halaman awal, struktur folder, lint, test, CI, database lokal, migration, logger aman, audit log, rate limiting dasar, health check, penanda demo, serta adapter email SMTP, Resend, dan simulasi.
 
 Dokumen produk dan arsitektur ada di folder [`docs/`](docs/).
 
@@ -109,14 +109,40 @@ Jangan mengubah tabel langsung lewat aplikasi database. Tambah atau ubah schema 
 
    Jika environment wajib kosong atau salah, aplikasi menolak mulai dan hanya menyebut **nama** variabel yang bermasalah. Nilai secret tidak dicetak.
 
-## Membuka Mailpit
+## Email lokal dengan Mailpit
 
 Mailpit adalah penangkap email lokal. Email uji tidak dikirim ke internet.
 
 - Antarmuka web: [http://localhost:8025](http://localhost:8025)
-- SMTP untuk aplikasi nanti: `localhost` port `1025`
+- SMTP lokal: `localhost` port `1025`
 
-Pengiriman email dari aplikasi ditambahkan pada US-004. Pada tahap ini Anda cukup memastikan Mailpit terbuka.
+`.env.example` sudah menyetel `EMAIL_PROVIDER=smtp`, `EMAIL_FROM`, `SMTP_HOST=localhost`, dan `SMTP_PORT=1025`. Setelah Mailpit menyala, kirim email uji dari terminal:
+
+```bash
+npm run email:test -- --to=peserta.uji@example.test
+```
+
+Buka http://localhost:8025. Email uji dari `ticket_confirmation` harus muncul di Mailpit dan tidak dikirim ke internet.
+
+Jika `EMAIL_PROVIDER=simulated`, email tidak dikirim ke mana pun. Penerima disamarkan dan tautan hanya terlihat di lingkungan lokal atau pratinjau demo berdata fiktif yang secara eksplisit mengaktifkan `EMAIL_SIMULATION_SHOW_LINKS=true`. Di demo publik, tautan simulasi disembunyikan.
+
+## Adapter email (SMTP, Resend, simulasi)
+
+Provider dipilih lewat `EMAIL_PROVIDER` tanpa mengubah pemanggil:
+
+| Nilai       | Kegunaan                               | Konfigurasi wajib                                                                                                         |
+| ----------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `smtp`      | Mailpit lokal atau server SMTP         | `SMTP_HOST`, `SMTP_PORT`; kredensial opsional `SMTP_USER`/`SMTP_PASSWORD` (wajib berpasangan, butuh TLS untuk host lokal) |
+| `resend`    | Demo publik untuk pengguna non-demo    | `RESEND_API_KEY`, `EMAIL_FROM` dari domain terverifikasi                                                                  |
+| `simulated` | Default aman untuk test/demo komunitas | Tidak ada                                                                                                                 |
+
+Jika `EMAIL_PROVIDER` kosong, nilai default adalah `simulated`. Untuk SMTP remote, koneksi wajib memakai TLS (`SMTP_SECURE=true` untuk TLS langsung, atau STARTTLS untuk port lain).
+
+Kode adapter ada di `src/adapters/email/`. Provider Resend mengembalikan status `failed` bila kuota/rate limit habis, mencatat kegagalan tanpa data pribadi, dan **tidak** mengalihkannya diam-diam ke simulasi. Pengalihan ke simulasi untuk pesan non-kritis dapat dilakukan pemanggil di story berikutnya; magic link non-demo tidak boleh dialihkan.
+
+Resend Free dibatasi sekitar 100 email per hari. Untuk mengirim ke penerima di luar akun pemilik, Resend memerlukan domain pengirim yang sudah terverifikasi. Periksa dashboard Resend sebelum mengisi kredensial di Vercel.
+
+Template email yang tersedia: `magic_link`, `step_up`, `invitation`, `ticket_confirmation`, `ticket_resend`, `online_event_reminder`, `event_updated`, dan `event_cancelled`. Variabel wajibnya: `link` untuk magic link/step-up/invitation, `communityName` untuk invitation, `eventName` dan `ticketUrl` untuk tiket/pengingat, serta `eventName` untuk perubahan/pembatalan event. Variabel opsional antara lain `recipientName`, `eventDate`, `eventLocation`, `eventUrl`, `action`, `inviterName`, `changes`, dan `refundStatus`. Semua variabel di-escape sebelum masuk HTML dan tautan wajib `http`/`https`.
 
 ## Logger, audit log, dan rate limit
 
@@ -158,23 +184,24 @@ APP_ENV=test npm run test:integration
 
 ## Perintah yang sering dipakai
 
-| Perintah                   | Fungsi                                               |
-| -------------------------- | ---------------------------------------------------- |
-| `docker compose up -d`     | Menyalakan PostgreSQL (`db`) dan Mailpit             |
-| `docker compose ps`        | Melihat status service Docker                        |
-| `docker compose down`      | Menghentikan service Docker                          |
-| `npm run db:migrate`       | Menjalankan migration Drizzle                        |
-| `npm run db:migrate:test`  | Menyiapkan lalu migrasi database test                |
-| `npm run db:generate`      | Membuat file migration baru dari perubahan schema    |
-| `npm run dev`              | Menjalankan aplikasi di mode pengembangan            |
-| `npm run lint`             | Memeriksa gaya kode dengan ESLint dan Prettier       |
-| `npm run format`           | Merapikan format file secara otomatis                |
-| `npm run typecheck`        | Memeriksa tipe TypeScript tanpa menghasilkan file JS |
-| `npm test`                 | Menjalankan unit test Vitest sekali                  |
-| `npm run test:integration` | Menjalankan integration test ke PostgreSQL sungguhan |
-| `npm run test:watch`       | Menjalankan Vitest dan mengulang saat file berubah   |
-| `npm run build`            | Membuat build production                             |
-| `npm start`                | Menjalankan hasil build production                   |
+| Perintah                                        | Fungsi                                               |
+| ----------------------------------------------- | ---------------------------------------------------- |
+| `docker compose up -d`                          | Menyalakan PostgreSQL (`db`) dan Mailpit             |
+| `docker compose ps`                             | Melihat status service Docker                        |
+| `docker compose down`                           | Menghentikan service Docker                          |
+| `npm run db:migrate`                            | Menjalankan migration Drizzle                        |
+| `npm run db:migrate:test`                       | Menyiapkan lalu migrasi database test                |
+| `npm run db:generate`                           | Membuat file migration baru dari perubahan schema    |
+| `npm run email:test -- --to=alamat@contoh.test` | Mengirim email uji lewat provider di `.env.local`    |
+| `npm run dev`                                   | Menjalankan aplikasi di mode pengembangan            |
+| `npm run lint`                                  | Memeriksa gaya kode dengan ESLint dan Prettier       |
+| `npm run format`                                | Merapikan format file secara otomatis                |
+| `npm run typecheck`                             | Memeriksa tipe TypeScript tanpa menghasilkan file JS |
+| `npm test`                                      | Menjalankan unit test Vitest sekali                  |
+| `npm run test:integration`                      | Menjalankan integration test ke PostgreSQL sungguhan |
+| `npm run test:watch`                            | Menjalankan Vitest dan mengulang saat file berubah   |
+| `npm run build`                                 | Membuat build production                             |
+| `npm start`                                     | Menjalankan hasil build production                   |
 
 CI GitHub Actions menjalankan install dari lockfile, lint, typecheck, unit test, migration pada PostgreSQL, integration test, cek drift migration, pemeriksaan secret, build, dan smoke test env tidak valid pada pull request serta push ke `main`.
 
@@ -184,7 +211,7 @@ CI GitHub Actions menjalankan install dari lockfile, lint, typecheck, unit test,
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/app/`           | Halaman dan Route Handler Next.js (App Router). Grup seperti `(public)` dan `(dashboard)` disiapkan untuk fitur berikutnya. Check-in ada di `src/app/check-in/`.                                                            |
 | `src/modules/`       | Modul bisnis (identity, community, events, dan lainnya). Setiap modul punya `service.ts` (pintu publik) dan `repository.ts` (akses data modul itu). Modul lain hanya boleh memanggil `service.ts`. Aturan ini dicek ESLint. |
-| `src/adapters/`      | Tempat adapter pembayaran, WhatsApp, email, dan penyimpanan file. Implementasinya menyusul.                                                                                                                                 |
+| `src/adapters/`      | Tempat adapter pembayaran, WhatsApp, email, dan penyimpanan file. Adapter email (SMTP, Resend, simulasi) sudah tersedia; adapter lain menyusul.                                                                             |
 | `src/jobs/`          | Kerangka antrean job dan outbox. Implementasinya menyusul.                                                                                                                                                                  |
 | `src/db/`            | Klien PostgreSQL, helper transaksi, dan schema gabungan untuk Drizzle.                                                                                                                                                      |
 | `src/lib/`           | Helper bersama, termasuk validasi environment dengan Zod.                                                                                                                                                                   |

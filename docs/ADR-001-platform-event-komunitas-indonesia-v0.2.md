@@ -21,6 +21,7 @@
 | 0.2 | 2026-12-30 | Penambahan keputusan implementasi Sprint 0 dari US-003 (PR #70) pada bagian 3.13 dan pertanyaan terbuka tentang retensi audit log pada bagian 8; tanpa menaikkan versi. |
 | 0.2 | 2026-12-30 | Penambahan keputusan implementasi US-006 (PR #72) pada bagian 3.13: role database, mode demo, PAYMENT_MODE, health check, migration manual, CSP sementara, dan variabel koneksi database; tanpa menaikkan versi. |
 | 0.2 | 2026-12-30 | Klarifikasi implementasi PR #72: `PAYMENT_MODE` default `sandbox`; `DIRECT_DATABASE_URL` hanya untuk migration manual dan tidak diisi di Vercel; risiko `/api/health` tanpa rate limit dicatat. |
+| 0.2 | 2026-12-30 | Keputusan implementasi US-004: adapter email SMTP, Resend, dan simulasi; `EMAIL_PROVIDER` default `simulated`; kegagalan Resend (termasuk batas harian) tidak dialihkan diam-diam ke simulasi. |
 
 Pada 2026-12-29, proyek berubah arah dari private beta production menjadi demo portofolio open source karena biaya production tidak terjangkau bagi owner. Biaya pilot diperkirakan sekitar Rp4–9 juta. Selain itu, split payment melalui Xendit xenPlatform akan dikenai biaya **USD 10.000 sekali bayar ditambah USD 7.500 per bulan mulai 1 Februari 2027**. Proyek kini dibangun sebagai demo yang lengkap secara teknis, berjalan dengan biaya Rp0, dan dapat dijalankan sendiri oleh orang lain dari GitHub.
 
@@ -348,6 +349,13 @@ Keputusan implementasi tambahan berikut diterima pada **2026-12-30**, berdasarka
 9. **Migration remote:** migration ke Supabase dijalankan manual oleh owner; CI dan Vercel tidak boleh menjalankan migration ke database remote.
 10. **Content Security Policy (sementara):** CSP masih mengizinkan `unsafe-inline` dan `unsafe-eval` karena App Router belum memakai nonce. Ini utang keamanan yang harus ditutup sebelum rilis demo (review Security, Sprint 14).
 11. **Koneksi database:** `DIRECT_DATABASE_URL` hanya untuk migration manual dari komputer owner dan tidak diisi di Vercel, sedangkan `DATABASE_URL` memakai pooler Supabase port 6543 dengan `prepare: false`.
+
+Keputusan implementasi berikut diterima pada **2026-12-30** berdasarkan US-004:
+
+12. **Adapter email:** provider dipilih lewat `EMAIL_PROVIDER` dengan pilihan `smtp`, `resend`, dan `simulated`; jika kosong default `simulated`. Implementasi berada di `src/adapters/email/` dan menerima input template yang sama untuk semua provider.
+13. **Provider Resend:** wajib `RESEND_API_KEY` dan `EMAIL_FROM`. Kegagalan provider, termasuk batas harian (HTTP 429), mengembalikan hasil `failed` dan dicatat tanpa PII; tidak pernah dialihkan diam-diam menjadi simulasi. Pengalihan ke simulasi untuk pesan non-kritis hanya boleh dilakukan pemanggil secara eksplisit; magic link non-demo tidak boleh dialihkan.
+14. **Provider SMTP:** default lokal ke Mailpit (`localhost:1025`); kredensial SMTP wajib berpasangan dan host remote wajib TLS (langsung atau STARTTLS).
+15. **Provider simulasi:** data penerima selalu disamarkan. Isi tautan asli hanya disimpan/ditampilkan jika `APP_ENV=local` atau `APP_ENV=demo` dengan `EMAIL_SIMULATION_SHOW_LINKS=true` untuk pratinjau berdata fiktif; demo publik tidak boleh mengaktifkan opsi itu.
 
 ## 4. Invariant Sistem
 

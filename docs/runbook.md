@@ -63,7 +63,25 @@ Timeout query sekitar 2,5 detik, di bawah batas durasi fungsi Vercel.
 
 Endpoint ini publik dan belum memiliki rate limit. Setiap panggilan membuka koneksi database singkat. Gunakan `/api/health` untuk pengecekan setelah restore atau migration, bukan polling dengan interval rapat, agar kuota koneksi paket gratis tidak cepat habis.
 
-## 5. Yang tidak boleh dilakukan
+## 5. Email gagal atau tercatat simulasi
+
+Tanda:
+
+- Status pengiriman `failed` dengan kode `EMAIL_DAILY_LIMIT`, `EMAIL_RATE_LIMITED`, `RESEND_AUTH_FAILED`, atau kode SMTP.
+- Email lokal tidak muncul di Mailpit.
+- Email hanya tercatat sebagai `email_simulated`.
+
+Langkah:
+
+1. Pastikan `EMAIL_PROVIDER` di environment sudah benar: `smtp` untuk Mailpit lokal, `resend` untuk demo publik non-demo, atau `simulated` untuk test/demo komunitas.
+2. Untuk lokal, pastikan Mailpit menyala dan `SMTP_HOST`/`SMTP_PORT` cocok. Uji dengan `npm run email:test -- --to=peserta.uji@example.test`.
+3. Untuk Resend, periksa dashboard Resend: kuota harian, status domain, dan apakah `EMAIL_FROM` memakai domain terverifikasi. Jika domain belum terverifikasi, pengiriman ke penerima umum dapat ditolak.
+4. Jika muncul `EMAIL_DAILY_LIMIT`, tunggu kuota harian reset atau gunakan provider simulated hanya untuk pesan non-kritis. Magic link pengguna non-demo **tidak boleh** dialihkan diam-diam ke simulasi; kegagalannya harus terlihat.
+5. Jangan mengaktifkan `EMAIL_SIMULATION_SHOW_LINKS=true` di demo publik. Opsi itu hanya untuk lokal atau pratinjau demo berdata fiktif.
+
+Log kegagalan hanya memuat provider, template, kode error, dan hash email; password, API key, alamat penerima lengkap, dan tautan token tidak boleh muncul.
+
+## 6. Yang tidak boleh dilakukan
 
 - Jangan commit file `.env`, `.env.local`, atau folder `.vercel`
 - Jangan menaruh secret di `NEXT_PUBLIC_`

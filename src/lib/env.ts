@@ -3,6 +3,9 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 
 const APP_ENVS = ["local", "test", "demo", "selfhost"] as const;
+const EMAIL_PROVIDER_NAMES = ["resend", "smtp", "simulated"] as const;
+const LOCAL_SMTP_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "mailpit"]);
+const EMAIL_ADDRESS_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
 const PAYMENT_MODES = ["sandbox", "production", "live"] as const;
 
@@ -27,6 +30,10 @@ const EXAMPLE_PLACEHOLDER_DB_PASSWORDS = new Set([
   "ganti-password-lokal",
   "placeholder-password-database",
 ]);
+const EXAMPLE_PLACEHOLDER_API_KEYS = new Set([
+  "re_xxxxxxxxx",
+  "re_placeholder",
+]);
 
 const LOCAL_DATABASE_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "db"]);
 
@@ -37,6 +44,16 @@ const postgresUrl = z
   .refine(hasSafeSslQuery, { message: "parameter TLS tidak valid" });
 
 const secretValue = z.string().min(32);
+const emailFrom = z
+  .string()
+  .trim()
+  .min(1)
+  .max(320)
+  .refine(isValidEmailFrom, { message: "format pengirim email tidak valid" });
+const booleanString = z
+  .enum(["true", "false"])
+  .default("false")
+  .transform((value) => value === "true");
 
 const httpUrl = z
   .url()
@@ -70,6 +87,15 @@ export const envSchema = z
       .transform((value) => value === "true"),
     TRUSTED_PROXY_HOPS: z.coerce.number().int().min(1).max(5).default(1),
     PAYMENT_MODE: z.enum(PAYMENT_MODES).default("sandbox"),
+    EMAIL_PROVIDER: z.enum(EMAIL_PROVIDER_NAMES).default("simulated"),
+    EMAIL_FROM: emailFrom.optional(),
+    RESEND_API_KEY: z.string().trim().min(8).max(512).optional(),
+    SMTP_HOST: z.string().trim().min(1).max(255).default("localhost"),
+    SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
+    SMTP_SECURE: booleanString,
+    SMTP_USER: z.string().trim().min(1).max(255).optional(),
+    SMTP_PASSWORD: z.string().trim().min(1).max(1024).optional(),
+    EMAIL_SIMULATION_SHOW_LINKS: booleanString,
   })
   .superRefine((value, ctx) => {
     // Placeholder .env.example ditolak di semua lingkungan, termasuk local,
@@ -80,6 +106,51 @@ export const envSchema = z
           code: "custom",
           path: [key],
           message: "placeholder tidak diizinkan",
+        });
+      }
+    }
+
+    if (value.RESEND_API_KEY && isPlaceholderSecret(value.RESEND_API_KEY)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["RESEND_API_KEY"],
+        message: "placeholder tidak diizinkan",
+      });
+    }
+    if (value.EMAIL_PROVIDER === "resend") {
+      if (!value.RESEND_API_KEY) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["RESEND_API_KEY"],
+          message: "wajib untuk provider resend",
+        });
+      }
+      if (!value.EMAIL_FROM) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["EMAIL_FROM"],
+          message: "wajib untuk provider resend",
+        });
+      }
+    }
+    if (value.EMAIL_PROVIDER === "smtp") {
+      if (Boolean(value.SMTP_USER) !== Boolean(value.SMTP_PASSWORD)) {
+        const missingKey = value.SMTP_USER ? "SMTP_PASSWORD" : "SMTP_USER";
+        ctx.addIssue({
+          code: "custom",
+          path: [missingKey],
+          message: "harus diisi berpasangan",
+        });
+      }
+      if (
+        value.SMTP_USER &&
+        !value.SMTP_SECURE &&
+        isLocalSmtpHost(value.SMTP_HOST)
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["SMTP_SECURE"],
+          message: "kredensial SMTP lokal membutuhkan TLS",
         });
       }
     }
@@ -263,6 +334,7 @@ export function getMigrationDatabaseUrl(
 export function isPlaceholderSecret(value: string): boolean {
   return (
     EXAMPLE_PLACEHOLDER_SECRETS.has(value) ||
+    EXAMPLE_PLACEHOLDER_API_KEYS.has(value) ||
     value.startsWith("ganti-") ||
     value.includes("ganti-dengan-string-acak")
   );
@@ -330,6 +402,10 @@ export function isLocalDatabaseHost(hostname: string): boolean {
   return LOCAL_DATABASE_HOSTS.has(normalizeHostname(hostname));
 }
 
+export function isLocalSmtpHost(hostname: string): boolean {
+  return LOCAL_SMTP_HOSTS.has(normalizeHostname(hostname));
+}
+
 function assertMigrationDatabaseUrl(
   url: string,
   key: string,
@@ -371,6 +447,17 @@ function normalizeEnvSource(
     TRUSTED_PROXY: emptyToUndefined(source.TRUSTED_PROXY),
     TRUSTED_PROXY_HOPS: emptyToUndefined(source.TRUSTED_PROXY_HOPS),
     PAYMENT_MODE: emptyToUndefined(source.PAYMENT_MODE),
+    EMAIL_PROVIDER: emptyToUndefined(source.EMAIL_PROVIDER),
+    EMAIL_FROM: emptyToUndefined(source.EMAIL_FROM),
+    RESEND_API_KEY: emptyToUndefined(source.RESEND_API_KEY),
+    SMTP_HOST: emptyToUndefined(source.SMTP_HOST),
+    SMTP_PORT: emptyToUndefined(source.SMTP_PORT),
+    SMTP_SECURE: emptyToUndefined(source.SMTP_SECURE),
+    SMTP_USER: emptyToUndefined(source.SMTP_USER),
+    SMTP_PASSWORD: emptyToUndefined(source.SMTP_PASSWORD),
+    EMAIL_SIMULATION_SHOW_LINKS: emptyToUndefined(
+      source.EMAIL_SIMULATION_SHOW_LINKS,
+    ),
   };
 }
 
@@ -390,6 +477,19 @@ function isHttpsUrl(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+function isValidEmailFrom(value: string): boolean {
+  if (/[\r\n]/.test(value)) {
+    return false;
+  }
+  const bracketed = /^([^<>]+)<([^<>]+)>$/.exec(value);
+  if (bracketed) {
+    const displayName = bracketed[1]?.trim() ?? "";
+    const address = bracketed[2]?.trim() ?? "";
+    return displayName.length > 0 && EMAIL_ADDRESS_PATTERN.test(address);
+  }
+  return EMAIL_ADDRESS_PATTERN.test(value);
 }
 
 function collectVariableNames(error: z.ZodError): string[] {
