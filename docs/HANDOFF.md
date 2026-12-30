@@ -1,6 +1,6 @@
 # HANDOFF: Platform Event Komunitas Indonesia
 
-> Foto kondisi proyek pada **2026-12-30, pukul 07.46 (UTC+8)**, berdasarkan `main` commit [`aa1ce45`](https://github.com/FerdinandWangania/platform-event-komunitas-id/commit/aa1ce45aca39f124a7cf96248989ad5ec882ceea) dan data GitHub. **Selalu cek GitHub lagi sebelum bekerja**, karena status dapat berubah. Perbarui file ini setiap kali pekerjaan berpindah tangan.
+> Foto kondisi proyek pada **2026-12-30**, berdasarkan `main` commit [`346ccb6`](https://github.com/FerdinandWangania/platform-event-komunitas-id/commit/346ccb6a5337fdc9989b45848b43b65060e5229d) setelah PR #73 dan status PR #72 di GitHub. **Selalu cek GitHub lagi sebelum bekerja**, karena status dapat berubah. Perbarui file ini setiap kali pekerjaan berpindah tangan.
 
 ## 1. Ringkasan proyek
 
@@ -24,13 +24,13 @@
 
 Setelah Sprint 0, Sprint 1 berurutan: [US-005 #6](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/6) antrean job → [US-008 #9](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/9) pemicu job → [US-010 #11](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/11) login magic link → [US-007 #8](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/8) instrumentasi produk.
 
-PR tambahan yang sudah merged: [PR #68](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/68), menambahkan knowledge graph Graphify ke repository.
+PR tambahan yang sudah merged: [PR #68](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/68), menambahkan knowledge graph Graphify ke repository, dan [PR #73](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/73), menyinkronkan dokumen Sprint 0 dan HANDOFF.
 
 ### PR yang masih terbuka
 
 | PR | Konten | Menunggu apa |
 | --- | --- | --- |
-| [#72](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/72) | Draft US-006: `GET /api/health`, banner demo, security headers, validasi env demo (`PAYMENT_MODE` default `sandbox`), migration `0003`, panduan `docs/deploy-vercel-supabase.md` dan `docs/runbook.md` | CI hijau untuk commit sebelumnya. Sudah diperbaiki: default `PAYMENT_MODE`, tes RLS pada database baru dengan role Data API, dan sinkronisasi dokumen. Belum ada review tercatat di GitHub. Menunggu review QA dan Security, perubahan dari draft, checklist deploy manual Dinand, lalu merge oleh Dinand. Role database aplikasi belum dipisah dari role pemilik. |
+| [#72](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/72) | US-006 (siap review, bukan draft): `GET /api/health`, banner demo, security headers, validasi env demo (`PAYMENT_MODE` default `sandbox`), migration `0003`, panduan `docs/deploy-vercel-supabase.md` dan `docs/runbook.md` | CI hijau untuk commit terbaru. Review QA & Security asisten AI tercatat di komentar PR; tidak ada blocker kode yang tersisa. Menunggu keputusan dan merge Dinand, lalu checklist deploy manual Vercel/Supabase dan penutupan issue #7 secara manual. Role database aplikasi belum dipisah dari role pemilik. |
 | [#24](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/24) | Dependabot: TypeScript 5.9.3 → 7.1.2 (**major**) | CI **gagal**. Menunggu keputusan Dinand; jangan merge tanpa evaluasi. |
 | [#34](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/34) | Dependabot: ESLint 9.39.5 → 10.17.0 (**major**) | CI hijau, tetapi upgrade major tetap perlu evaluasi kompatibilitas dan keputusan Dinand. |
 | [#37](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/37) | Dependabot: @types/node 22 → 26.6.12 (**major**) | CI hijau. Baseline proyek adalah Node.js 22; perlu evaluasi dan keputusan Dinand. |
