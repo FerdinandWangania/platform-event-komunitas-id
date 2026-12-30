@@ -3,6 +3,7 @@ import { SECURITY_HEADERS } from "./src/lib/security-headers";
 
 const nextConfig: NextConfig = {
   agentRules: false,
+  serverExternalPackages: ["nodemailer"],
   turbopack: {
     rules: {
       "*.css": {

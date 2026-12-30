@@ -31,6 +31,16 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      mailpit:
+        image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+        ports:
+          - 127.0.0.1:1025:1025
+          - 127.0.0.1:8025:8025
+        options: >-
+          --health-cmd "/mailpit readyz"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       APP_ENV: test
       APP_BASE_URL: http://localhost:3000
@@ -41,6 +51,9 @@ jobs:
       TOKEN_ENCRYPTION_KEY: ci-token-encryption-key-not-prod1
       CREDENTIALS_ENCRYPTION_KEY: ci-credentials-key-not-for-prod1
       JOB_RUNNER_SECRET: ci-job-runner-secret-not-for-prod
+      SMTP_HOST: 127.0.0.1
+      SMTP_PORT: 1025
+      MAILPIT_BASE_URL: http://127.0.0.1:8025
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

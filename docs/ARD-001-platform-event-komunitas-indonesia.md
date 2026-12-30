@@ -1266,9 +1266,10 @@ interface EmailProvider {
 
 Implementasi:
 
-- `ResendEmailProvider`: demo publik untuk komunitas non-demo.
-- `SmtpEmailProvider`: lokal/self-host ke Mailpit di docker-compose.
-- `SimulatedEmailProvider`: komunitas demo, test, dan saat kuota email harian habis untuk pesan non-kritis. Magic link untuk pengguna non-demo tidak boleh diam-diam disimulasikan; kegagalan harus tercatat dan terlihat.
+- `ResendEmailProvider`: demo publik untuk komunitas non-demo. Wajib `RESEND_API_KEY` dan `EMAIL_FROM`. Respons gagal (termasuk HTTP 429/batas harian) dikembalikan sebagai `failed` dan dicatat tanpa PII; tidak dialihkan diam-diam ke simulasi.
+- `SmtpEmailProvider`: lokal ke Mailpit di docker-compose (`localhost:1025`), atau SMTP lain dengan TLS. Kredensial `SMTP_USER`/`SMTP_PASSWORD` harus berpasangan; host remote wajib TLS.
+- `SimulatedEmailProvider`: komunitas demo, test, dan saat kuota email harian habis untuk pesan non-kritis. Data penerima disamarkan; tautan asli hanya terlihat di lingkungan lokal atau pratinjau demo berdata fiktif dengan `EMAIL_SIMULATION_SHOW_LINKS=true`. Magic link untuk pengguna non-demo tidak boleh diam-diam disimulasikan; kegagalan harus tercatat dan terlihat.
+- Provider dipilih lewat `EMAIL_PROVIDER` (`smtp`, `resend`, atau `simulated`; default `simulated`) melalui registry di `src/adapters/email/`. Semua provider memakai kontrak template dan validasi input yang sama.
 
 ### 13.4 StorageProvider
 
@@ -1434,9 +1435,11 @@ flowchart LR
 | `ALLOW_ORGANIZER_PSP_CREDENTIALS` | Tidak | Mengizinkan organizer menyimpan kredensial sandbox sendiri (keputusan PRD bagian 16) |
 | `WHATSAPP_PROVIDER` | Ya | `simulated` (default) atau `meta_cloud` |
 | `META_WA_ACCESS_TOKEN`, `META_WA_PHONE_NUMBER_ID`, `META_WA_APP_SECRET`, `META_WA_VERIFY_TOKEN` | Jika `meta_cloud` | Nomor tes Meta |
-| `EMAIL_PROVIDER` | Ya | `resend`, `smtp`, atau `simulated` |
-| `RESEND_API_KEY`, `EMAIL_FROM` | Jika `resend` | Pengirim email |
-| `SMTP_HOST`, `SMTP_PORT` | Jika `smtp` | Mailpit lokal |
+| `EMAIL_PROVIDER` | Tidak | `resend`, `smtp`, atau `simulated`; default `simulated` |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Jika `resend` | Pengirim email dari domain terverifikasi di Resend |
+| `SMTP_HOST`, `SMTP_PORT` | Tidak | Default `localhost:1025` untuk Mailpit lokal |
+| `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` | Tidak | TLS langsung dan kredensial SMTP opsional; user/password harus berpasangan |
+| `EMAIL_SIMULATION_SHOW_LINKS` | Tidak | Default `false`; hanya `true` untuk lokal atau pratinjau demo berdata fiktif, bukan demo publik |
 | `EMAIL_DAILY_LIMIT` | Tidak | Usulan 100 untuk memantau batas paket gratis |
 | `DEMO_FORCE_SIMULATION` | Tidak | Paksa simulasi untuk komunitas demo (default true) |
 | `DEMO_LOGIN_ENABLED` | Tidak | Aktifkan tombol login demo |

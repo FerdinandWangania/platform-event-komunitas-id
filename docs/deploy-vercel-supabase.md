@@ -101,6 +101,18 @@ Opsional:
 
 Jangan isi `DIRECT_DATABASE_URL` di Vercel. Variabel itu hanya untuk migration manual dari komputer Anda. Aplikasi di Vercel tidak menjalankan migration, jadi tidak perlu memegang kredensial koneksi langsung.
 
+### Email Resend (US-004)
+
+Jika fitur email untuk pengunjung non-demo mulai dipakai, tambahkan env berikut di Vercel:
+
+- `EMAIL_PROVIDER` = `resend`
+- `RESEND_API_KEY` = API key dari dashboard Resend
+- `EMAIL_FROM` = alamat pengirim dari domain yang sudah terverifikasi di Resend, misalnya `Platform Event Komunitas <no-reply@domain-anda.example>`
+
+Jika ketiganya belum diisi, aplikasi memakai provider `simulated` secara default. Jangan mengisi `EMAIL_SIMULATION_SHOW_LINKS=true` di demo publik; opsi itu hanya untuk lokal atau pratinjau demo berdata fiktif.
+
+Resend Free dibatasi sekitar 100 email per hari. Untuk mengirim ke penerima di luar akun pemilik, domain pengirim harus terverifikasi di Resend. Jika kuota habis, pengiriman mengembalikan kegagalan dan tidak dialihkan diam-diam ke simulasi.
+
 Buat secret dengan:
 
 ```bash
@@ -160,6 +172,6 @@ Pemisahan role aplikasi dilakukan nanti, dan policy RLS wajib ikut pada saat itu
 
 ## Yang dicek otomatis, dan yang harus Anda cek sendiri
 
-Otomatis di CI: validasi env demo (termasuk default `PAYMENT_MODE=sandbox`), health check, banner, header keamanan, penolakan secret `NEXT_PUBLIC_`, larangan migration remote, serta RLS dan pencabutan hak Data API pada database baru.
+Otomatis di CI: validasi env demo (termasuk default `PAYMENT_MODE=sandbox`), health check, banner, header keamanan, penolakan secret `NEXT_PUBLIC_`, larangan migration remote, RLS dan pencabutan hak Data API pada database baru, serta pengiriman email SMTP ke Mailpit.
 
 Harus Anda cek manual: akun Vercel/Supabase, isi env di hosting, HTTPS, migration ke Supabase, uji 10–20 request, tampilan banner di HP dan desktop, serta Data API anon.
