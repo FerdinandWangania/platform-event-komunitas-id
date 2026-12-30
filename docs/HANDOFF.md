@@ -49,7 +49,7 @@ PR tambahan yang sudah merged: [PR #68](https://github.com/FerdinandWangania/pla
 - ADR bagian 8 masih menyebut MIT sebagai usulan, padahal repository sudah memakai lisensi MIT. ARD bagian 20.3 dan PRD bagian 16 juga masih memuat beberapa item yang sudah diputuskan.
 - Rencana memakai docker-compose dengan `app`, `worker`, `db`, dan `mailpit`. Di `main`, baru `db` dan `mailpit` yang tersedia; `app` dan `worker` ditambahkan pada story self-host berikutnya.
 - ADR menyebut `npm run db:seed` dan Playwright, tetapi script `db:seed` dan dependensi Playwright belum ada di `package.json`.
-- Graph `graphify-out/` di repository belum diperbarui setelah US-002 dan US-003 (lihat bagian Graphify).
+- Graph `graphify-out/` sudah diperbarui di PR #72 dari commit kode `ba62eab`; graph hanya mencakup kode dan belum `docs/`.
 
 ## 3. Peta dokumen
 
@@ -144,7 +144,7 @@ Jalankan perintah dari akar repository. Windows PowerShell memakai sintaks berbe
 
 ## 8. Graphify
 
-Graphify adalah peta kode (knowledge graph): hubungan antarfile dan fungsi, dampak perubahan, serta tes terkait. Layanan Graphify terhubung ke workspace Dinand `ferdinand-s-workspace-a663f9`; indeks repository berstatus siap saat diperiksa.
+Graphify adalah peta kode (knowledge graph): hubungan antarfile dan fungsi, dampak perubahan, serta tes terkait. Layanan Graphify terhubung ke workspace Dinand `ferdinand-s-workspace-a663f9`; indeks repository berstatus siap saat diperiksa. Pada sesi PR #72, Graphify MCP tidak terkonfigurasi di OpenCode, sehingga graph diperbarui dan dibaca lewat CLI lokal `graphifyy`.
 
 **Jika Graphify MCP tersedia**, gunakan (nama tool dapat sedikit berbeda tergantung klien):
 
@@ -163,15 +163,15 @@ Graphify adalah peta kode (knowledge graph): hubungan antarfile dan fungsi, damp
 - `graphify-out/graph.html`: tampilan interaktif di browser.
 - `.graphifyignore`: file yang dilewati; juga menyesuaikan `.gitattributes`, `.gitignore`, konfigurasi lint/format, dan README.
 
-Graph di repository dibuat dari commit `9e6fbc73` (setelah US-001), jadi **sudah usang**. Graph hanya mencakup kode, belum `docs/`. Buat ulang sesuai README:
+Graph di repository sudah diperbarui lewat CLI lokal `graphifyy` (termasuk ekstraksi SQL) dari commit kode `ba62eab`: 593 node, 1.087 edge, 46 komunitas. Graph hanya mencakup kode, belum `docs/`. Perbarui lagi setelah kode berubah:
 
 ```bash
-python3 -m pip install graphifyy
+python3 -m pip install "graphifyy[sql]"
 GRAPHIFY_BACKEND=none graphify extract . --code-only
 GRAPHIFY_BACKEND=none graphify cluster-only . --no-label
 ```
 
-**Memori Graphify:** 9 catatan keputusan proyek disimpan sebelumnya: ruang lingkup, stack, kuota, biaya platform, refund, auth, token tiket/privasi, alur kerja, dan konvensi GitHub Issues. Awalnya Dinand diminta menyetujuinya di [Memory Graphify](https://app.graphify.com/ferdinand-s-workspace-a663f9/memory?repo=e5586f6d-265c-4a77-b859-ff1ef1d19d4c). Saat diperiksa untuk handoff ini, beberapa catatan tersebut sudah terbit otomatis dan statistik Graphify menunjukkan 0 catatan menunggu review, meskipun masih ada catatan berstatus kandidat. Status masing-masing dari 9 catatan tidak diverifikasi satu per satu. Jika memori berbeda dari dokumen, utamakan `docs/` dan tanyakan kepada Dinand.
+**Memori Graphify:** 9 catatan keputusan proyek disimpan sebelumnya: ruang lingkup, stack, kuota, biaya platform, refund, auth, token tiket/privasi, alur kerja, dan konvensi GitHub Issues. Awalnya Dinand diminta menyetujuinya di [Memory Graphify](https://app.graphify.com/ferdinand-s-workspace-a663f9/memory?repo=e5586f6d-265c-4a77-b859-ff1ef1d19d4c). Saat diperiksa untuk handoff ini, beberapa catatan tersebut sudah terbit otomatis dan statistik Graphify menunjukkan 0 catatan menunggu review, meskipun masih ada catatan berstatus kandidat. Status masing-masing dari 9 catatan tidak diverifikasi satu per satu. Jika memori berbeda dari dokumen, utamakan `docs/` dan tanyakan kepada Dinand. Memori Graphify belum diperbarui pada sesi PR #72 karena MCP tidak tersedia; setelah MCP terhubung, catat keputusan default `PAYMENT_MODE=sandbox` dan larangan `DIRECT_DATABASE_URL` di Vercel.
 
 ## 9. Riwayat keputusan penting
 
