@@ -18,7 +18,7 @@ const DEMO_BASE = {
 
 const RESEND_ENV = {
   EMAIL_PROVIDER: "resend",
-  RESEND_API_KEY: "re_test_key_123456789",
+  RESEND_API_KEY: "test".repeat(8),
   EMAIL_FROM: "Platform Event Komunitas <no-reply@example.test>",
 };
 

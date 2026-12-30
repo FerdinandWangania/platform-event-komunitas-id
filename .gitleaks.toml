@@ -4,9 +4,13 @@ title = "Gitleaks config for Platform Event Komunitas Indonesia"
 useDefault = true
 
 [allowlist]
-description = "Abaikan artefak build lokal dan dependency yang tidak di-commit"
+description = "Abaikan artefak build lokal, dependency yang tidak di-commit, dan nilai uji palsu yang bukan secret"
 paths = [
   '''(^|/)\.next/''',
   '''(^|/)node_modules/''',
   '''(^|/)coverage/''',
+]
+regexes = [
+  '''re_test_rahasia_123456789''',
+  '''re_test_key_123456789''',
 ]

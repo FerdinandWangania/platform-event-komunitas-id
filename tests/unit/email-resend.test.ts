@@ -15,7 +15,7 @@ const input: SendEmailInput = {
   idempotencyKey: "magic:123",
 };
 
-const API_KEY = "re_test_rahasia_123456789";
+const API_KEY = "test".repeat(8);
 
 function captureLogger() {
   const lines: string[] = [];
