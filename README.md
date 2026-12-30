@@ -1,6 +1,6 @@
 # Platform Event Komunitas Indonesia
 
-Proyek portofolio open source untuk membantu komunitas Indonesia mengelola event. Repository ini memakai Next.js App Router, TypeScript, PostgreSQL, dan Drizzle. Saat ini fondasi yang sudah ada: halaman awal, struktur folder, lint, test, CI, database lokal, migration, logger aman, audit log, rate limiting dasar, health check, penanda demo, serta adapter email SMTP, Resend, dan simulasi.
+Proyek portofolio open source untuk membantu komunitas Indonesia mengelola event. Repository ini memakai Next.js App Router, TypeScript, PostgreSQL, dan Drizzle. Saat ini fondasi yang sudah ada: halaman awal, struktur folder, lint, test, CI, database lokal, migration, logger aman, audit log, rate limiting dasar, health check, penanda demo, adapter email SMTP/Resend/simulasi, serta antrean job PostgreSQL dan transactional outbox.
 
 Dokumen produk dan arsitektur ada di folder [`docs/`](docs/).
 
@@ -166,6 +166,20 @@ Header `Content-Security-Policy`, `Referrer-Policy: no-referrer`, dan `X-Content
 
 Migration ke Supabase dijalankan manual dari komputer sendiri. CI menolak migration ke database remote. `DIRECT_DATABASE_URL` hanya untuk migration manual dan tidak perlu diisi di Vercel.
 
+## Antrean job dan transactional outbox
+
+Migration `0004_jobs_outbox.sql` menambahkan tabel `jobs` dan `outbox_events` di PostgreSQL. RLS diaktifkan dan hak `anon`/`authenticated`/`PUBLIC` dicabut di migration yang sama.
+
+- `enqueueJob()` memasukkan job baru. `dedupeKey` opsional mencegah job ganda.
+- `runJobs()` mengambil job dengan `FOR UPDATE SKIP LOCKED`, memberi lock 2 menit, dan menjalankan handler berdasarkan `type`.
+- Job yang gagal sementara di-retry dengan backoff `min(30 detik × 2^attempts, 1 jam) + jitter` (jitter 0–29 detik). Job pindah ke `dead` setelah mencapai `maxAttempts` (default 8) atau jika handler melempar `JobPermanentError`.
+- Job `running` yang lock-nya kedaluwarsa diambil alih runner berikutnya. Jika percobaan sudah habis, job menjadi `dead`.
+- Handler wajib idempotent karena job dapat dijalankan lebih dari sekali.
+- `appendOutboxEvent(input, tx)` harus dipanggil dengan transaksi bisnis yang sama (`withTransaction`). Jika transaksi dibatalkan, event outbox ikut batal.
+- `dispatchOutbox()` mengunci event yang belum diproses dengan `FOR UPDATE SKIP LOCKED`, memanggil handler dengan transaksi yang sama, lalu mengisi `processed_at`. Handler outbox harus idempotent dan tidak boleh memanggil layanan jaringan; panggilan jaringan dilakukan lewat job.
+
+Payload job/outbox sebaiknya hanya memuat ID internal, bukan nama, email, nomor telepon, token, atau kredensial. Pesan error yang disimpan di `last_error` sudah disanitasi dan dipotong maksimal 1.000 karakter.
+
 ## Integration test
 
 Unit test tidak membutuhkan database:
@@ -212,7 +226,7 @@ CI GitHub Actions menjalankan install dari lockfile, lint, typecheck, unit test,
 | `src/app/`           | Halaman dan Route Handler Next.js (App Router). Grup seperti `(public)` dan `(dashboard)` disiapkan untuk fitur berikutnya. Check-in ada di `src/app/check-in/`.                                                            |
 | `src/modules/`       | Modul bisnis (identity, community, events, dan lainnya). Setiap modul punya `service.ts` (pintu publik) dan `repository.ts` (akses data modul itu). Modul lain hanya boleh memanggil `service.ts`. Aturan ini dicek ESLint. |
 | `src/adapters/`      | Tempat adapter pembayaran, WhatsApp, email, dan penyimpanan file. Adapter email (SMTP, Resend, simulasi) sudah tersedia; adapter lain menyusul.                                                                             |
-| `src/jobs/`          | Kerangka antrean job dan outbox. Implementasinya menyusul.                                                                                                                                                                  |
+| `src/jobs/`          | Antrean job PostgreSQL (`runner.ts`, `queue.ts`) dan transactional outbox (`outbox-dispatcher.ts`).                                                                                                                         |
 | `src/db/`            | Klien PostgreSQL, helper transaksi, dan schema gabungan untuk Drizzle.                                                                                                                                                      |
 | `src/lib/`           | Helper bersama, termasuk validasi environment dengan Zod.                                                                                                                                                                   |
 | `src/components/`    | Komponen UI bersama.                                                                                                                                                                                                        |

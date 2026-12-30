@@ -64,7 +64,7 @@ describe("RLS dan hak Data API", () => {
     }
   });
 
-  it("TC-006-16 RLS aktif dan anon/authenticated/PUBLIC tidak punya hak baca", async () => {
+  it("TC-006-16, TC-005-05 RLS aktif dan anon/authenticated/PUBLIC tidak punya hak baca", async () => {
     if (!sql) {
       throw new Error("Database test RLS belum siap.");
     }
@@ -78,9 +78,9 @@ describe("RLS dan hak Data API", () => {
     >`
       select relname, relrowsecurity, relforcerowsecurity
       from pg_class
-      where relname in ('audit_logs', 'rate_limits')
+      where relname in ('audit_logs', 'rate_limits', 'jobs', 'outbox_events')
     `;
-    expect(rls).toHaveLength(2);
+    expect(rls).toHaveLength(4);
     for (const row of rls) {
       expect(row.relrowsecurity).toBe(true);
       expect(row.relforcerowsecurity).toBe(false);
@@ -92,12 +92,17 @@ describe("RLS dan hak Data API", () => {
       select grantee, table_name, privilege_type
       from information_schema.role_table_grants
       where table_schema = 'public'
-        and table_name in ('audit_logs', 'rate_limits')
+        and table_name in ('audit_logs', 'rate_limits', 'jobs', 'outbox_events')
         and grantee in ('anon', 'authenticated', 'PUBLIC')
     `;
     expect(privileges).toEqual([]);
 
-    for (const table of ["audit_logs", "rate_limits"]) {
+    for (const table of [
+      "audit_logs",
+      "rate_limits",
+      "jobs",
+      "outbox_events",
+    ]) {
       for (const role of DATA_API_ROLES) {
         const rows = await sql<{ allowed: boolean }[]>`
           select has_table_privilege(

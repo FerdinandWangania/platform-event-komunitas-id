@@ -81,7 +81,23 @@ Langkah:
 
 Log kegagalan hanya memuat provider, template, kode error, dan hash email; password, API key, alamat penerima lengkap, dan tautan token tidak boleh muncul.
 
-## 6. Yang tidak boleh dilakukan
+## 6. Job macet atau outbox tidak diproses
+
+Tanda:
+
+- Job berstatus `dead` di tabel `jobs`.
+- Job `running` terlalu lama dengan `locked_until` sudah lewat.
+- `outbox_events` tetap memiliki `processed_at` null.
+
+Langkah:
+
+1. Periksa `jobs` berdasarkan `status`, `type`, `attempts`, `run_at`, dan `last_error`. Jangan menyalin payload atau pesan error yang memuat data pribadi ke tiket publik.
+2. Job `running` yang lock-nya kedaluwarsa akan diproses ulang otomatis oleh runner berikutnya. Job yang sudah mencapai `max_attempts` dipindahkan ke `dead`.
+3. Job `dead` karena error permanen harus diperbaiki penyebabnya dulu (misalnya konfigurasi provider atau handler tidak terdaftar), lalu jalankan ulang secara manual oleh pemilik proyek.
+4. Outbox yang gagal diproses tetap memiliki `processed_at` null dan akan dicoba lagi saat dispatcher berikutnya dijalankan. Handler outbox harus idempotent dan tidak melakukan panggilan jaringan.
+5. Setelah migration `0004_jobs_outbox.sql` masuk ke Supabase, pastikan tabel `jobs` dan `outbox_events` ada serta RLS aktif dan hak `anon`/`authenticated`/`PUBLIC` dicabut.
+
+## 7. Yang tidak boleh dilakukan
 
 - Jangan commit file `.env`, `.env.local`, atau folder `.vercel`
 - Jangan menaruh secret di `NEXT_PUBLIC_`

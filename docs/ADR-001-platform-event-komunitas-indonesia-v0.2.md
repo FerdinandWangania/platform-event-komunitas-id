@@ -22,6 +22,7 @@
 | 0.2 | 2026-12-30 | Penambahan keputusan implementasi US-006 (PR #72) pada bagian 3.13: role database, mode demo, PAYMENT_MODE, health check, migration manual, CSP sementara, dan variabel koneksi database; tanpa menaikkan versi. |
 | 0.2 | 2026-12-30 | Klarifikasi implementasi PR #72: `PAYMENT_MODE` default `sandbox`; `DIRECT_DATABASE_URL` hanya untuk migration manual dan tidak diisi di Vercel; risiko `/api/health` tanpa rate limit dicatat. |
 | 0.2 | 2026-12-30 | Keputusan implementasi US-004: adapter email SMTP, Resend, dan simulasi; `EMAIL_PROVIDER` default `simulated`; kegagalan Resend (termasuk batas harian) tidak dialihkan diam-diam ke simulasi. |
+| 0.2 | 2026-12-30 | Keputusan implementasi US-005: antrean `jobs`, transactional outbox `outbox_events`, klaim `FOR UPDATE SKIP LOCKED`, retry/backoff/dead-letter, pemulihan lock kedaluwarsa, dan RLS tabel antrean. |
 
 Pada 2026-12-29, proyek berubah arah dari private beta production menjadi demo portofolio open source karena biaya production tidak terjangkau bagi owner. Biaya pilot diperkirakan sekitar Rp4–9 juta. Selain itu, split payment melalui Xendit xenPlatform akan dikenai biaya **USD 10.000 sekali bayar ditambah USD 7.500 per bulan mulai 1 Februari 2027**. Proyek kini dibangun sebagai demo yang lengkap secara teknis, berjalan dengan biaya Rp0, dan dapat dijalankan sendiri oleh orang lain dari GitHub.
 
@@ -356,6 +357,13 @@ Keputusan implementasi berikut diterima pada **2026-12-30** berdasarkan US-004:
 13. **Provider Resend:** wajib `RESEND_API_KEY` dan `EMAIL_FROM`. Kegagalan provider, termasuk batas harian (HTTP 429), mengembalikan hasil `failed` dan dicatat tanpa PII; tidak pernah dialihkan diam-diam menjadi simulasi. Pengalihan ke simulasi untuk pesan non-kritis hanya boleh dilakukan pemanggil secara eksplisit; magic link non-demo tidak boleh dialihkan.
 14. **Provider SMTP:** default lokal ke Mailpit (`localhost:1025`); kredensial SMTP wajib berpasangan dan host remote wajib TLS (langsung atau STARTTLS).
 15. **Provider simulasi:** data penerima selalu disamarkan. Isi tautan asli hanya disimpan/ditampilkan jika `APP_ENV=local` atau `APP_ENV=demo` dengan `EMAIL_SIMULATION_SHOW_LINKS=true` untuk pratinjau berdata fiktif; demo publik tidak boleh mengaktifkan opsi itu.
+
+Keputusan implementasi berikut diterima pada **2026-12-30** berdasarkan US-005:
+
+16. **Antrean job:** tabel `jobs` dengan klaim `FOR UPDATE SKIP LOCKED`, lock default 2 menit, `attempts` bertambah saat klaim, default `max_attempts=8`, dan backoff `min(30 detik × 2^attempts, 1 jam) + jitter` dengan jitter 0–29 detik. Job menjadi `dead` saat mencapai `max_attempts`, melempar `JobPermanentError`, atau tidak memiliki handler.
+17. **Pemulihan lock:** job `running` yang lock-nya kedaluwarsa dikembalikan ke `pending` bila `attempts < max_attempts`, atau menjadi `dead` bila percobaan sudah habis. Penyelesaian job hanya berlaku jika `locked_by` dan `attempts` masih sama, sehingga runner lama tidak dapat menimpa hasil runner baru.
+18. **Transactional outbox:** `appendOutboxEvent(input, tx)` wajib memakai transaksi bisnis yang sama; rollback membatalkan keduanya. `dispatchOutbox()` mengunci event belum diproses dengan `FOR UPDATE SKIP LOCKED`, memanggil handler dengan transaksi yang sama, lalu mengisi `processed_at`; handler wajib idempotent dan tidak melakukan panggilan jaringan. Retry outbox dilakukan lewat job pemanggil, bukan kolom retry terpisah.
+19. **Validasi dan keamanan:** tipe job/outbox mengikuti pola huruf kecil/angka/titik; payload wajib objek JSON maksimal 16 KiB; `dedupe_key` unik parsial; `last_error` disanitasi dan maksimal 1.000 karakter. Tabel `jobs` dan `outbox_events` mengaktifkan RLS serta mencabut hak `anon`/`authenticated`/`PUBLIC`; role aplikasi masih role pemilik sampai pemisahan role dilakukan.
 
 ## 4. Invariant Sistem
 

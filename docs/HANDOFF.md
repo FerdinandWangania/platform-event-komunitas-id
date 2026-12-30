@@ -1,6 +1,6 @@
 # HANDOFF: Platform Event Komunitas Indonesia
 
-> Foto kondisi proyek pada **2026-12-30**, berdasarkan `main` commit [`adfcf91`](https://github.com/FerdinandWangania/platform-event-komunitas-id/commit/adfcf91a08fb8a482119f2b03283bd59e0bc3a72) setelah PR #72 dan status PR #74 di GitHub. **Selalu cek GitHub lagi sebelum bekerja**, karena status dapat berubah. Perbarui file ini setiap kali pekerjaan berpindah tangan.
+> Foto kondisi proyek pada **2026-12-30**, berdasarkan `main` commit [`21cc9ce`](https://github.com/FerdinandWangania/platform-event-komunitas-id/commit/21cc9cee26a159c12342f3f93efcbc8f8739d9f7) setelah PR #74 dan status PR #75 di GitHub. **Selalu cek GitHub lagi sebelum bekerja**, karena status dapat berubah. Perbarui file ini setiap kali pekerjaan berpindah tangan.
 
 ## 1. Ringkasan proyek
 
@@ -12,25 +12,26 @@
 
 ## 2. Status saat ini
 
-**Sprint aktif: Sprint 0 — Setup proyek dan deployment awal.** 3 dari 5 story sudah closed (9 dari 15 SP). US-006 sudah di-merge lewat PR #72 dan berjalan di https://platform-event-komunitas-id.vercel.app (`/api/health` 200, database `up`), tetapi issue #7 masih open sampai checklist manual Supabase selesai dan ditutup Dinand. US-004 sedang direview di PR #74. Tracker P1: [issue #67](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/67). CI pada `main` hijau untuk commit di atas.
+**Sprint aktif: Sprint 1 — Job, pemicu job, dan login.** Sprint 0 selesai: 5 dari 5 story closed (15 dari 15 SP), termasuk US-006 live di https://platform-event-komunitas-id.vercel.app dan US-004 yang sudah merged lewat PR #74. Secara keseluruhan 5 dari 60 story P0 closed. Sprint 1 dimulai dengan US-005 di PR #75. Tracker P1: [issue #67](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/67). CI pada `main` hijau untuk commit di atas.
 
-| Urutan | Issue | Status | PR |
-| --- | --- | --- | --- |
-| 1 | [US-001 #2](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/2): Repository Next.js, TypeScript, dan CI awal | Selesai (closed) | [PR #1](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/1) merged |
-| 2 | [US-002 #3](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/3): Database PostgreSQL lokal dan migration Drizzle | Selesai (closed) | [PR #69](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/69) merged |
-| 3 | [US-003 #4](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/4): Logging aman, audit log, dan rate limiting dasar | Selesai (closed) | [PR #70](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/70) merged |
-| 4 | [US-006 #7](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/7): Deployment awal ke Vercel dan Supabase | Implementasi merged dan live; issue menunggu verifikasi manual lalu ditutup | [PR #72](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/72) merged |
-| 5 | [US-004 #5](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/5): Adapter email lokal, Resend, dan simulasi | Siap review, belum merged | [PR #74](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/74) open |
+| Sprint | Urutan | Issue | Status | PR |
+| --- | --- | --- | --- | --- |
+| 0 | 1 | [US-001 #2](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/2): Repository Next.js, TypeScript, dan CI awal | Selesai (closed) | [PR #1](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/1) merged |
+| 0 | 2 | [US-002 #3](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/3): Database PostgreSQL lokal dan migration Drizzle | Selesai (closed) | [PR #69](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/69) merged |
+| 0 | 3 | [US-003 #4](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/4): Logging aman, audit log, dan rate limiting dasar | Selesai (closed) | [PR #70](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/70) merged |
+| 0 | 4 | [US-006 #7](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/7): Deployment awal ke Vercel dan Supabase | Selesai (closed) | [PR #72](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/72) merged |
+| 0 | 5 | [US-004 #5](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/5): Adapter email lokal, Resend, dan simulasi | Selesai (closed) | [PR #74](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/74) merged |
+| 1 | 1 | [US-005 #6](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/6): Antrean job PostgreSQL dan transactional outbox | Siap review, belum merged | [PR #75](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/75) open |
 
-Setelah Sprint 0, Sprint 1 berurutan: [US-005 #6](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/6) antrean job → [US-008 #9](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/9) pemicu job → [US-010 #11](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/11) login magic link → [US-007 #8](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/8) instrumentasi produk.
+Sisa Sprint 1 berurutan: [US-008 #9](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/9) pemicu job → [US-010 #11](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/11) login magic link → [US-007 #8](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/8) instrumentasi produk.
 
-PR tambahan yang sudah merged: [PR #68](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/68) (knowledge graph Graphify), [PR #73](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/73) (sinkronisasi dokumen Sprint 0 dan HANDOFF), dan [PR #72](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/72) (US-006).
+PR tambahan yang sudah merged: [PR #68](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/68) (knowledge graph Graphify), [PR #73](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/73) (sinkronisasi dokumen Sprint 0 dan HANDOFF), [PR #72](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/72) (US-006), dan [PR #74](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/74) (US-004).
 
 ### PR yang masih terbuka
 
 | PR | Konten | Menunggu apa |
 | --- | --- | --- |
-| [#74](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/74) | US-004: adapter email `smtp`, `resend`, `simulated`; template Bahasa Indonesia; default `EMAIL_PROVIDER=simulated`; CI Mailpit; skrip `email:test`; dokumen dan Graphify diperbarui | CI hijau. Menunggu review QA/Security dan merge Dinand. Setelah merged, isi env Resend di Vercel bila fitur email non-demo mulai dipakai. |
+| [#75](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/75) | US-005: tabel `jobs` dan `outbox_events`, migration `0004`, klaim `FOR UPDATE SKIP LOCKED`, retry/backoff/dead-letter, pemulihan lock kedaluwarsa, dispatcher outbox transaksional, RLS, tes, dan dokumentasi | CI hijau. Menunggu review QA/Security dan merge Dinand. Setelah merged, jalankan `npm run db:migrate` manual ke Supabase agar migration `0004` masuk. |
 | [#24](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/24) | Dependabot: TypeScript 5.9.3 → 7.1.2 (**major**) | CI **gagal**. Menunggu keputusan Dinand; jangan merge tanpa evaluasi. |
 | [#34](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/34) | Dependabot: ESLint 9.39.5 → 10.17.0 (**major**) | CI hijau, tetapi upgrade major tetap perlu evaluasi kompatibilitas dan keputusan Dinand. |
 | [#37](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/37) | Dependabot: @types/node 22 → 26.6.12 (**major**) | CI hijau. Baseline proyek adalah Node.js 22; perlu evaluasi dan keputusan Dinand. |
@@ -39,17 +40,17 @@ PR tambahan yang sudah merged: [PR #68](https://github.com/FerdinandWangania/pla
 
 ### Yang sudah ada di `main`
 
-- Halaman awal, struktur folder, lint batas modul, CI, database lokal, migration Drizzle, logger aman, audit log append-only, rate limiting, dan pemeriksaan Origin.
-- Migration: `0000_initial.sql` (ekstensi pgcrypto), `0001_audit_rate_limits.sql`, `0002_audit_created_at.sql`, `0003_revoke_data_api.sql`.
-- Sebagian besar folder produk masih kerangka: adapter pembayaran, job, login, komunitas, event, dan tiket belum diimplementasikan sebagai fitur. Adapter email ada di PR #74 dan belum masuk `main` sampai PR di-merge.
+- Halaman awal, struktur folder, lint batas modul, CI, database lokal, migration Drizzle, logger aman, audit log append-only, rate limiting, pemeriksaan Origin, health check, banner demo, header keamanan, serta adapter email SMTP/Resend/simulasi.
+- Migration di `main`: `0000_initial.sql` (ekstensi pgcrypto), `0001_audit_rate_limits.sql`, `0002_audit_created_at.sql`, `0003_revoke_data_api.sql`. Migration `0004_jobs_outbox.sql` ada di PR #75 dan belum masuk `main`.
+- Sebagian besar folder produk masih kerangka: adapter pembayaran, job/outbox (di PR #75), login, komunitas, event, dan tiket belum diimplementasikan sebagai fitur di `main`.
 
 ### Ketidaksesuaian dokumen yang sudah diketahui
 
-- Pembaruan ADR bagian 3.13/8, ARD bagian 20.3, dan HANDOFF ini sudah masuk ke `main` melalui PR #73. PR #72 menambahkan klarifikasi default `PAYMENT_MODE`, cakupan `DIRECT_DATABASE_URL`, dan dokumentasi deploy. PR #74 menambahkan keputusan adapter email US-004.
+- Pembaruan ADR bagian 3.13/8, ARD bagian 20.3, dan HANDOFF ini sudah masuk ke `main` melalui PR #73. PR #72 menambahkan klarifikasi default `PAYMENT_MODE`, cakupan `DIRECT_DATABASE_URL`, dan dokumentasi deploy. PR #74 menambahkan keputusan adapter email US-004; PR #75 menambahkan keputusan antrean job/outbox US-005.
 - ADR bagian 8 masih menyebut MIT sebagai usulan, padahal repository sudah memakai lisensi MIT. ARD bagian 20.3 dan PRD bagian 16 juga masih memuat beberapa item yang sudah diputuskan.
 - Rencana memakai docker-compose dengan `app`, `worker`, `db`, dan `mailpit`. Di `main`, baru `db` dan `mailpit` yang tersedia; `app` dan `worker` ditambahkan pada story self-host berikutnya.
 - ADR menyebut `npm run db:seed` dan Playwright, tetapi script `db:seed` dan dependensi Playwright belum ada di `package.json`.
-- Graph `graphify-out/` sudah diperbarui di PR #74 dari commit kode `8662964`; graph hanya mencakup kode dan belum `docs/`.
+- Graph `graphify-out/` sudah diperbarui di PR #75 dari commit kode `ba38983`; graph hanya mencakup kode dan belum `docs/`.
 
 ## 3. Peta dokumen
 
@@ -144,7 +145,7 @@ Jalankan perintah dari akar repository. Windows PowerShell memakai sintaks berbe
 
 ## 8. Graphify
 
-Graphify adalah peta kode (knowledge graph): hubungan antarfile dan fungsi, dampak perubahan, serta tes terkait. Layanan Graphify terhubung ke workspace Dinand `ferdinand-s-workspace-a663f9`; indeks repository berstatus siap saat diperiksa. Pada sesi PR #72 dan PR #74, Graphify MCP tidak terkonfigurasi di OpenCode, sehingga graph diperbarui dan dibaca lewat CLI lokal `graphifyy`.
+Graphify adalah peta kode (knowledge graph): hubungan antarfile dan fungsi, dampak perubahan, serta tes terkait. Layanan Graphify terhubung ke workspace Dinand `ferdinand-s-workspace-a663f9`; indeks repository berstatus siap saat diperiksa. Pada sesi PR #72, PR #74, dan PR #75, Graphify MCP tidak terkonfigurasi di OpenCode, sehingga graph diperbarui dan dibaca lewat CLI lokal `graphifyy`.
 
 **Jika Graphify MCP tersedia**, gunakan (nama tool dapat sedikit berbeda tergantung klien):
 
@@ -163,7 +164,7 @@ Graphify adalah peta kode (knowledge graph): hubungan antarfile dan fungsi, damp
 - `graphify-out/graph.html`: tampilan interaktif di browser.
 - `.graphifyignore`: file yang dilewati; juga menyesuaikan `.gitattributes`, `.gitignore`, konfigurasi lint/format, dan README.
 
-Graph di repository sudah diperbarui lewat CLI lokal `graphifyy` (termasuk ekstraksi SQL) dari commit kode `8662964`: 705 node, 1.351 edge, 64 komunitas. Graph hanya mencakup kode, belum `docs/`. Perbarui lagi setelah kode berubah:
+Graph di repository sudah diperbarui lewat CLI lokal `graphifyy` (termasuk ekstraksi SQL) dari commit kode `ba38983`: 786 node, 1.615 edge, 64 komunitas. Graph hanya mencakup kode, belum `docs/`. Perbarui lagi setelah kode berubah:
 
 ```bash
 python3 -m pip install "graphifyy[sql]"
@@ -171,7 +172,7 @@ GRAPHIFY_BACKEND=none graphify extract . --code-only
 GRAPHIFY_BACKEND=none graphify cluster-only . --no-label
 ```
 
-**Memori Graphify:** 9 catatan keputusan proyek disimpan sebelumnya: ruang lingkup, stack, kuota, biaya platform, refund, auth, token tiket/privasi, alur kerja, dan konvensi GitHub Issues. Awalnya Dinand diminta menyetujuinya di [Memory Graphify](https://app.graphify.com/ferdinand-s-workspace-a663f9/memory?repo=e5586f6d-265c-4a77-b859-ff1ef1d19d4c). Saat diperiksa untuk handoff ini, beberapa catatan tersebut sudah terbit otomatis dan statistik Graphify menunjukkan 0 catatan menunggu review, meskipun masih ada catatan berstatus kandidat. Status masing-masing dari 9 catatan tidak diverifikasi satu per satu. Jika memori berbeda dari dokumen, utamakan `docs/` dan tanyakan kepada Dinand. Memori Graphify belum diperbarui pada sesi PR #72 dan PR #74 karena MCP tidak tersedia; setelah MCP terhubung, catat keputusan default `PAYMENT_MODE=sandbox`, larangan `DIRECT_DATABASE_URL` di Vercel, dan keputusan adapter email (`EMAIL_PROVIDER` default `simulated`, kegagalan Resend tidak dialihkan diam-diam ke simulasi).
+**Memori Graphify:** 9 catatan keputusan proyek disimpan sebelumnya: ruang lingkup, stack, kuota, biaya platform, refund, auth, token tiket/privasi, alur kerja, dan konvensi GitHub Issues. Awalnya Dinand diminta menyetujuinya di [Memory Graphify](https://app.graphify.com/ferdinand-s-workspace-a663f9/memory?repo=e5586f6d-265c-4a77-b859-ff1ef1d19d4c). Saat diperiksa untuk handoff ini, beberapa catatan tersebut sudah terbit otomatis dan statistik Graphify menunjukkan 0 catatan menunggu review, meskipun masih ada catatan berstatus kandidat. Status masing-masing dari 9 catatan tidak diverifikasi satu per satu. Jika memori berbeda dari dokumen, utamakan `docs/` dan tanyakan kepada Dinand. Memori Graphify belum diperbarui pada sesi PR #72, PR #74, dan PR #75 karena MCP tidak tersedia; setelah MCP terhubung, catat keputusan default `PAYMENT_MODE=sandbox`, larangan `DIRECT_DATABASE_URL` di Vercel, keputusan adapter email (`EMAIL_PROVIDER` default `simulated`, kegagalan Resend tidak dialihkan diam-diam ke simulasi), serta keputusan antrean job/outbox US-005 (klaim `FOR UPDATE SKIP LOCKED`, backoff, dead-letter, RLS tabel antrean).
 
 ## 9. Riwayat keputusan penting
 
@@ -183,7 +184,8 @@ GRAPHIFY_BACKEND=none graphify cluster-only . --no-label
 - **2026-12-30:** Backlog dipindahkan ke GitHub: 60 issue P0, satu tracker P1, 16 milestone sprint, dan label. Graphify dihubungkan ke proyek.
 - **2026-12-30:** Keputusan implementasi US-003 dicatat di ADR bagian 3.13; retensi audit log dicatat sebagai keputusan terbuka.
 - **2026-12-30:** US-006 di-merge lewat PR #72 dan live di Vercel; issue #7 tetap open sampai verifikasi SQL/Data API manual dan penutupan oleh Dinand.
-- **2026-12-30:** Resend dipilih untuk provider email non-demo; US-004 diimplementasikan di PR #74 dengan provider SMTP, Resend, dan simulasi.
+- **2026-12-30:** Resend dipilih untuk provider email non-demo; US-004 diimplementasikan di PR #74 dengan provider SMTP, Resend, dan simulasi. Issue #7 sudah diverifikasi dan ditutup, Sprint 0 selesai.
+- **2026-12-30:** US-005 diimplementasikan di PR #75: antrean job PostgreSQL, retry/backoff/dead-letter, pemulihan lock, transactional outbox, dan RLS untuk `jobs`/`outbox_events`.
 
 ## 10. Langkah pertama untuk AI berikutnya
 
@@ -191,7 +193,7 @@ GRAPHIFY_BACKEND=none graphify cluster-only . --no-label
 2. Ambil `main` terbaru dan periksa kembali issue serta PR di GitHub.
 3. Jalankan pemeriksaan pada `main` tanpa mengubah kode, lalu bandingkan hasil implementasi dengan acceptance criteria issue yang sudah closed.
 4. Laporkan temuan dan perbedaan antara kode, dokumen, dan issue kepada Dinand.
-5. Usulkan pekerjaan berikutnya sesuai SPRINT-PLAN. Pada saat handoff, selesaikan verifikasi manual issue #7 lalu tutup, review dan merge [PR #74](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/74) (US-004), lalu lanjut ke US-005 ([#6](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/6)) di Sprint 1.
+5. Usulkan pekerjaan berikutnya sesuai SPRINT-PLAN. Pada saat handoff, review dan merge [PR #75](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/75) (US-005), lalu Dinand menjalankan migration `0004_jobs_outbox.sql` manual ke Supabase. Setelah itu lanjut ke US-008 ([#9](https://github.com/FerdinandWangania/platform-event-komunitas-id/issues/9)) di Sprint 1.
 6. Tunggu persetujuan Dinand sebelum menulis kode.
 
 ## Lampiran: daftar issue per sprint
