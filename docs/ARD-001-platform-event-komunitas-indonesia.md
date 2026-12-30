@@ -1592,6 +1592,7 @@ ADR-001 ditulis untuk private beta dengan pembayaran production dan masih bersta
 | Reset demo terjadwal dan retensi data demo | Ikuti keputusan PRD bagian 16 | Sebelum M5 |
 | Durasi grant step-up | 10 menit | Sebelum M1 |
 | Matriks izin yang bertanda "(usulan)" | Lihat 7.2 | Sebelum M1 |
+| Retensi audit log dan penghapusan data pribadi | Belum ditentukan; audit log bersifat append-only dan penanganan penghapusan data pribadi di kemudian hari perlu diputuskan | Sebelum story penghapusan data: US-056, Sprint 14 |
 
 ### 20.4 ADR lanjutan yang disarankan
 
