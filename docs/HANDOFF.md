@@ -30,7 +30,7 @@ PR tambahan yang sudah merged: [PR #68](https://github.com/FerdinandWangania/pla
 
 | PR | Konten | Menunggu apa |
 | --- | --- | --- |
-| [#72](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/72) | Draft US-006: `GET /api/health`, banner demo, security headers, validasi env demo, migration `0003`, panduan `docs/deploy-vercel-supabase.md` dan `docs/runbook.md` (belum ada di `main`) | CI hijau. Belum ada review tercatat di GitHub. Menunggu review QA dan Security, perubahan dari draft, dan merge oleh Dinand. Menurut deskripsi PR, belum ada akun Vercel/Supabase atau deployment; Dinand melakukan deploy dan checklist manual sendiri. Role database aplikasi belum dipisah dari role pemilik. |
+| [#72](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/72) | Draft US-006: `GET /api/health`, banner demo, security headers, validasi env demo (`PAYMENT_MODE` default `sandbox`), migration `0003`, panduan `docs/deploy-vercel-supabase.md` dan `docs/runbook.md` | CI hijau untuk commit sebelumnya. Sudah diperbaiki: default `PAYMENT_MODE`, tes RLS pada database baru dengan role Data API, dan sinkronisasi dokumen. Belum ada review tercatat di GitHub. Menunggu review QA dan Security, perubahan dari draft, checklist deploy manual Dinand, lalu merge oleh Dinand. Role database aplikasi belum dipisah dari role pemilik. |
 | [#24](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/24) | Dependabot: TypeScript 5.9.3 → 7.1.2 (**major**) | CI **gagal**. Menunggu keputusan Dinand; jangan merge tanpa evaluasi. |
 | [#34](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/34) | Dependabot: ESLint 9.39.5 → 10.17.0 (**major**) | CI hijau, tetapi upgrade major tetap perlu evaluasi kompatibilitas dan keputusan Dinand. |
 | [#37](https://github.com/FerdinandWangania/platform-event-komunitas-id/pull/37) | Dependabot: @types/node 22 → 26.6.12 (**major**) | CI hijau. Baseline proyek adalah Node.js 22; perlu evaluasi dan keputusan Dinand. |
@@ -45,7 +45,7 @@ PR tambahan yang sudah merged: [PR #68](https://github.com/FerdinandWangania/pla
 
 ### Ketidaksesuaian dokumen yang sudah diketahui
 
-- HANDOFF ini beserta pembaruan ADR bagian 3.13 dan 8 serta ARD bagian 20.3 (keputusan US-003) dibuat sebagai salinan lokal dan **belum ada di `main` GitHub** saat pemeriksaan. Masukkan melalui PR.
+- Pembaruan ADR bagian 3.13/8, ARD bagian 20.3, dan HANDOFF ini sudah masuk ke `main` melalui PR #73. PR #72 menambahkan klarifikasi default `PAYMENT_MODE` dan cakupan `DIRECT_DATABASE_URL`.
 - ADR bagian 8 masih menyebut MIT sebagai usulan, padahal repository sudah memakai lisensi MIT. ARD bagian 20.3 dan PRD bagian 16 juga masih memuat beberapa item yang sudah diputuskan.
 - Rencana memakai docker-compose dengan `app`, `worker`, `db`, dan `mailpit`. Di `main`, baru `db` dan `mailpit` yang tersedia; `app` dan `worker` ditambahkan pada story self-host berikutnya.
 - ADR menyebut `npm run db:seed` dan Playwright, tetapi script `db:seed` dan dependensi Playwright belum ada di `package.json`.

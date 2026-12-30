@@ -85,7 +85,6 @@ Wajib:
 - `APP_ENV` = `demo`
 - `APP_BASE_URL` = `https://nama-proyek.vercel.app`
 - `DATABASE_URL` = URL pooler transaksi Supabase, port 6543, plus `sslmode=verify-full`
-- `DIRECT_DATABASE_URL` = URL langsung untuk migration. Aplikasi di Vercel tidak menjalankan migration, tetapi validasi env tetap membaca nama ini jika diisi.
 - `DATABASE_CA_CERT` = isi PEM sertifikat CA
 - `SESSION_SECRET`
 - `TOKEN_ENCRYPTION_KEY`
@@ -93,12 +92,14 @@ Wajib:
 - `JOB_RUNNER_SECRET`
 - `TRUSTED_PROXY` = `true`
 - `TRUSTED_PROXY_HOPS` = `1`
-- `PAYMENT_MODE` = `sandbox`
 
 Opsional:
 
+- `PAYMENT_MODE` = `sandbox` (jika kosong, otomatis `sandbox`; nilai `production` atau `live` ditolak di mode demo)
 - `LOG_LEVEL` = `info`
 - `DATABASE_POOL_MAX` = `3`
+
+Jangan isi `DIRECT_DATABASE_URL` di Vercel. Variabel itu hanya untuk migration manual dari komputer Anda. Aplikasi di Vercel tidak menjalankan migration, jadi tidak perlu memegang kredensial koneksi langsung.
 
 Buat secret dengan:
 
@@ -141,6 +142,7 @@ Jangan taruh secret di variabel yang namanya diawali `NEXT_PUBLIC_`. Nama itu ik
 4. Jika Supabase dijeda, `/api/health` harus 503 dan `database` bernilai `down`.
 5. Kirim 10–20 kali buka halaman dan health check. Jika koneksi pooler salah, biasanya muncul error setelah beberapa request.
 6. Di Vercel, buka daftar environment. Pastikan tidak ada secret di repository GitHub.
+7. Ingat bahwa `/api/health` bersifat publik dan belum memiliki rate limit. Setiap panggilan membuka koneksi database singkat. Gunakan untuk pengecekan manual, bukan polling dengan interval rapat.
 
 ## Role database
 
@@ -158,6 +160,6 @@ Pemisahan role aplikasi dilakukan nanti, dan policy RLS wajib ikut pada saat itu
 
 ## Yang dicek otomatis, dan yang harus Anda cek sendiri
 
-Otomatis di CI: validasi env demo, health check, banner, header keamanan, penolakan secret `NEXT_PUBLIC_`, dan larangan migration remote di CI.
+Otomatis di CI: validasi env demo (termasuk default `PAYMENT_MODE=sandbox`), health check, banner, header keamanan, penolakan secret `NEXT_PUBLIC_`, larangan migration remote, serta RLS dan pencabutan hak Data API pada database baru.
 
 Harus Anda cek manual: akun Vercel/Supabase, isi env di hosting, HTTPS, migration ke Supabase, uji 10–20 request, tampilan banner di HP dan desktop, serta Data API anon.

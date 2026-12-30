@@ -38,8 +38,20 @@ describe("konfigurasi deployment US-006", () => {
       }
     }
 
-    expect(parseEnv(demoEnv()).PAYMENT_MODE).toBe("sandbox");
-    expect(parseEnv(demoEnv({ PAYMENT_MODE: undefined })).APP_ENV).toBe("demo");
+    for (const empty of [undefined, "", "   "]) {
+      const parsed = parseEnv(demoEnv({ PAYMENT_MODE: empty }));
+      expect(parsed.APP_ENV).toBe("demo");
+      expect(parsed.PAYMENT_MODE).toBe("sandbox");
+    }
+  });
+
+  it("TC-006-06 PAYMENT_MODE default sandbox di lingkungan lain", () => {
+    expect(parseEnv(validEnv({ PAYMENT_MODE: undefined })).PAYMENT_MODE).toBe(
+      "sandbox",
+    );
+    expect(parseEnv(validEnv({ PAYMENT_MODE: "" })).PAYMENT_MODE).toBe(
+      "sandbox",
+    );
   });
 
   it("TC-006-06 pesan error hanya menyebut nama variabel", () => {
@@ -132,5 +144,14 @@ describe("konfigurasi deployment US-006", () => {
     expect(guide).toContain("DATABASE_CA_CERT");
     expect(guide).toContain("TRUSTED_PROXY");
     expect(guide).toContain("6543");
+    const vercelEnvSection =
+      guide.split("### Environment variables")[1]?.split("### Mengapa")[0] ??
+      "";
+    expect(vercelEnvSection).not.toMatch(/^- `DIRECT_DATABASE_URL` =/m);
+    expect(vercelEnvSection).toContain(
+      "Jangan isi `DIRECT_DATABASE_URL` di Vercel.",
+    );
+    expect(vercelEnvSection).toMatch(/PAYMENT_MODE.*otomatis `sandbox`/i);
+    expect(guide).toMatch(/\/api\/health.*belum memiliki rate limit/i);
   });
 });

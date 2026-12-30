@@ -1422,13 +1422,13 @@ flowchart LR
 | `APP_ENV` | Ya | `local`, `test`, `demo`, `selfhost` |
 | `APP_BASE_URL` | Ya | URL publik untuk tautan tiket dan magic link |
 | `DATABASE_URL` | Ya | Koneksi PostgreSQL (pooled untuk serverless) |
-| `DIRECT_DATABASE_URL` | Opsional | Koneksi langsung untuk migration |
+| `DIRECT_DATABASE_URL` | Opsional | Koneksi langsung untuk migration manual dari komputer owner; jangan diisi di Vercel |
 | `SESSION_SECRET` | Ya | Pepper untuk hash token sesi/magic link |
 | `TOKEN_ENCRYPTION_KEY` | Ya | Enkripsi token tautan tiket yang disimpan untuk kirim ulang |
 | `CREDENTIALS_ENCRYPTION_KEY` | Ya | Enkripsi kredensial sandbox organizer |
 | `JOB_RUNNER_SECRET` | Ya | Proteksi endpoint internal job |
 | `PAYMENT_PROVIDER` | Ya | `midtrans`, `xendit`, atau `fake` |
-| `PAYMENT_MODE` | Ya | `sandbox` (demo publik selalu sandbox) |
+| `PAYMENT_MODE` | Tidak | Default `sandbox` jika kosong; `production`/`live` ditolak di `APP_ENV=demo`; self-host dapat memakai production dengan kredensial sendiri |
 | `PSP_SERVER_KEY` / `PSP_SECRET_KEY` | Jika sandbox | Kredensial sandbox platform |
 | `PSP_WEBHOOK_SECRET` | Jika dipakai provider | Verifikasi webhook |
 | `ALLOW_ORGANIZER_PSP_CREDENTIALS` | Tidak | Mengizinkan organizer menyimpan kredensial sandbox sendiri (keputusan PRD bagian 16) |

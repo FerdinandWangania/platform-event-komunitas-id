@@ -69,7 +69,7 @@ export const envSchema = z
       .default("false")
       .transform((value) => value === "true"),
     TRUSTED_PROXY_HOPS: z.coerce.number().int().min(1).max(5).default(1),
-    PAYMENT_MODE: z.enum(PAYMENT_MODES).optional(),
+    PAYMENT_MODE: z.enum(PAYMENT_MODES).default("sandbox"),
   })
   .superRefine((value, ctx) => {
     // Placeholder .env.example ditolak di semua lingkungan, termasuk local,

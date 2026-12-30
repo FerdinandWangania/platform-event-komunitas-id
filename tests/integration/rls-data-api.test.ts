@@ -1,26 +1,74 @@
-import { randomBytes } from "node:crypto";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { requireDatabaseUrl } from "../helpers/postgres-admin";
+import {
+  createEmptyTestDatabase,
+  dropTestDatabase,
+  requireDatabaseUrl,
+} from "../helpers/postgres-admin";
 
-const databaseUrl = requireDatabaseUrl();
+const adminDatabaseUrl = requireDatabaseUrl();
+const rlsDatabaseName = "platform_event_test_rls";
+const DATA_API_ROLES = ["anon", "authenticated"] as const;
+
+let admin: ReturnType<typeof postgres> | undefined;
+let sql: ReturnType<typeof postgres> | undefined;
+let rlsDatabaseUrl = "";
+const createdRoles: string[] = [];
 
 describe("RLS dan hak Data API", () => {
-  let sql: ReturnType<typeof postgres>;
-
-  beforeAll(() => {
-    sql = postgres(databaseUrl, {
+  beforeAll(async () => {
+    admin = postgres(adminDatabaseUrl, {
       max: 1,
       prepare: false,
       onnotice: () => undefined,
     });
+
+    for (const role of DATA_API_ROLES) {
+      await ensureRole(role);
+    }
+
+    rlsDatabaseUrl = await createEmptyTestDatabase(rlsDatabaseName);
+    sql = postgres(rlsDatabaseUrl, {
+      max: 1,
+      prepare: false,
+      onnotice: () => undefined,
+    });
+
+    // Supabase memberi hak default kepada anon/authenticated/PUBLIC untuk
+    // tabel baru di schema public. Pasang hak itu SEBELUM migration supaya
+    // test membuktikan migration 0003 benar-benar mencabutnya.
+    await sql.unsafe(`
+      ALTER DEFAULT PRIVILEGES IN SCHEMA public
+        GRANT ALL ON TABLES TO anon, authenticated, PUBLIC
+    `);
+    await migrate(drizzle(sql), { migrationsFolder: "drizzle" });
   });
 
   afterAll(async () => {
-    await sql.end({ timeout: 5 });
+    try {
+      if (sql) {
+        await sql.end({ timeout: 5 });
+      }
+      if (rlsDatabaseUrl) {
+        await dropTestDatabase(rlsDatabaseName);
+      }
+    } finally {
+      if (admin) {
+        for (const role of createdRoles) {
+          await admin.unsafe(`DROP ROLE IF EXISTS "${role}"`);
+        }
+        await admin.end({ timeout: 5 });
+      }
+    }
   });
 
-  it("TC-006-16 RLS aktif dan anon/authenticated tidak punya hak baca", async () => {
+  it("TC-006-16 RLS aktif dan anon/authenticated/PUBLIC tidak punya hak baca", async () => {
+    if (!sql) {
+      throw new Error("Database test RLS belum siap.");
+    }
+
     const rls = await sql<
       {
         relname: string;
@@ -38,44 +86,44 @@ describe("RLS dan hak Data API", () => {
       expect(row.relforcerowsecurity).toBe(false);
     }
 
-    await sql.unsafe(`
-      DO $$
-      BEGIN
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-          CREATE ROLE anon NOLOGIN;
-        END IF;
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-          CREATE ROLE authenticated NOLOGIN;
-        END IF;
-      END $$;
-    `);
-    await sql.unsafe("REVOKE ALL ON TABLE audit_logs FROM anon");
-    await sql.unsafe("REVOKE ALL ON TABLE rate_limits FROM anon");
-    await sql.unsafe("REVOKE ALL ON TABLE audit_logs FROM authenticated");
-    await sql.unsafe("REVOKE ALL ON TABLE rate_limits FROM authenticated");
-
     const privileges = await sql<
       { grantee: string; table_name: string; privilege_type: string }[]
     >`
       select grantee, table_name, privilege_type
       from information_schema.role_table_grants
-      where table_name in ('audit_logs', 'rate_limits')
+      where table_schema = 'public'
+        and table_name in ('audit_logs', 'rate_limits')
         and grantee in ('anon', 'authenticated', 'PUBLIC')
     `;
     expect(privileges).toEqual([]);
 
-    const reader = `qa_anon_reader_${randomBytes(3).toString("hex")}`;
-    await sql.unsafe(`DROP ROLE IF EXISTS ${reader}`);
-    await sql.unsafe(`CREATE ROLE ${reader} NOLOGIN`);
-    try {
-      await sql.unsafe(`GRANT USAGE ON SCHEMA public TO ${reader}`);
-      const allowed = await sql<{ ok: boolean }[]>`
-        select has_table_privilege(${reader}, 'audit_logs', 'SELECT') as ok
-      `;
-      expect(allowed[0]?.ok).toBe(false);
-    } finally {
-      await sql.unsafe(`DROP OWNED BY ${reader}`);
-      await sql.unsafe(`DROP ROLE IF EXISTS ${reader}`);
+    for (const table of ["audit_logs", "rate_limits"]) {
+      for (const role of DATA_API_ROLES) {
+        const rows = await sql<{ allowed: boolean }[]>`
+          select has_table_privilege(
+            ${role},
+            ${`public.${table}`},
+            'SELECT'
+          ) as allowed
+        `;
+        expect(rows[0]?.allowed, `${role} tidak boleh membaca ${table}`).toBe(
+          false,
+        );
+      }
     }
   });
 });
+
+async function ensureRole(role: string): Promise<void> {
+  if (!admin) {
+    throw new Error("Koneksi admin database test belum siap.");
+  }
+  const existing = await admin<{ exists: boolean }[]>`
+    select exists(select 1 from pg_roles where rolname = ${role}) as exists
+  `;
+  if (existing[0]?.exists) {
+    return;
+  }
+  await admin.unsafe(`CREATE ROLE "${role}" NOLOGIN`);
+  createdRoles.push(role);
+}

@@ -132,13 +132,13 @@ Setelah menarik perubahan ini, jalankan `npm run db:migrate` dan `npm run db:mig
 
 ## Health check, banner demo, dan header keamanan
 
-`GET /api/health` memeriksa koneksi database. Database hidup menjawab 200. Database mati atau timeout menjawab 503. Respons hanya berisi `status` dan `database`, tanpa URL atau password. Header `Cache-Control: no-store` mencegah cache.
+`GET /api/health` memeriksa koneksi database. Database hidup menjawab 200. Database mati atau timeout menjawab 503. Respons hanya berisi `status` dan `database`, tanpa URL atau password. Header `Cache-Control: no-store` mencegah cache. Endpoint ini publik dan belum memiliki rate limit; gunakan untuk pengecekan manual, bukan polling dengan interval rapat.
 
-Jika `APP_ENV=demo`, semua halaman menampilkan banner **Demo — tidak menerima uang sungguhan**. Demo publik menolak `PAYMENT_MODE=production` atau `live`.
+Jika `APP_ENV=demo`, semua halaman menampilkan banner **Demo — tidak menerima uang sungguhan**. `PAYMENT_MODE` otomatis bernilai `sandbox` jika kosong; demo publik menolak `production` atau `live`.
 
 Header `Content-Security-Policy`, `Referrer-Policy: no-referrer`, dan `X-Content-Type-Options: nosniff` dipasang di `next.config.ts`.
 
-Migration ke Supabase dijalankan manual. CI menolak migration ke database remote.
+Migration ke Supabase dijalankan manual dari komputer sendiri. CI menolak migration ke database remote. `DIRECT_DATABASE_URL` hanya untuk migration manual dan tidak perlu diisi di Vercel.
 
 ## Integration test
 

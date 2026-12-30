@@ -61,6 +61,8 @@ Rollback Vercel hanya mengembalikan kode aplikasi. Rollback itu **tidak** membat
 
 Timeout query sekitar 2,5 detik, di bawah batas durasi fungsi Vercel.
 
+Endpoint ini publik dan belum memiliki rate limit. Setiap panggilan membuka koneksi database singkat. Gunakan `/api/health` untuk pengecekan setelah restore atau migration, bukan polling dengan interval rapat, agar kuota koneksi paket gratis tidak cepat habis.
+
 ## 5. Yang tidak boleh dilakukan
 
 - Jangan commit file `.env`, `.env.local`, atau folder `.vercel`
