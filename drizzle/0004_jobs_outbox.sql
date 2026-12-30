@@ -38,3 +38,25 @@ CREATE INDEX "jobs_claim_idx" ON "jobs" USING btree ("run_at","created_at") WHER
 CREATE INDEX "jobs_running_lock_idx" ON "jobs" USING btree ("locked_until") WHERE "jobs"."status" = 'running';--> statement-breakpoint
 CREATE UNIQUE INDEX "outbox_events_dedupe_key_uidx" ON "outbox_events" USING btree ("dedupe_key") WHERE "outbox_events"."dedupe_key" is not null;--> statement-breakpoint
 CREATE INDEX "outbox_events_pending_idx" ON "outbox_events" USING btree ("created_at","id") WHERE "outbox_events"."processed_at" is null;
+--> statement-breakpoint
+-- US-005: tabel antrean tidak boleh dapat diakses lewat Data API Supabase.
+-- Role aplikasi masih role pemilik tabel; policy RLS ditambahkan saat role dipisah.
+ALTER TABLE "jobs" ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE "outbox_events" ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+REVOKE ALL ON TABLE "jobs" FROM PUBLIC;
+--> statement-breakpoint
+REVOKE ALL ON TABLE "outbox_events" FROM PUBLIC;
+--> statement-breakpoint
+DO $$
+BEGIN
+	IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+		REVOKE ALL ON TABLE "jobs" FROM anon;
+		REVOKE ALL ON TABLE "outbox_events" FROM anon;
+	END IF;
+	IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+		REVOKE ALL ON TABLE "jobs" FROM authenticated;
+		REVOKE ALL ON TABLE "outbox_events" FROM authenticated;
+	END IF;
+END $$;

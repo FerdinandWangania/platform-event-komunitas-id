@@ -440,6 +440,7 @@ RETURNING *;
 - Job yang `running` tetapi `locked_until` sudah lewat (fungsi mati di tengah jalan) dikembalikan ke `pending` oleh runner berikutnya.
 - **Backoff:** `run_at = now() + min(base × 2^attempts, max) + jitter`. Usulan `base = 30 detik`, `max = 1 jam`.
 - **Dead-letter:** jika `attempts >= max_attempts` atau error permanen (template tidak valid, nomor tidak valid), status menjadi `dead`. Job `dead` tampil di halaman operasional pemilik proyek dan dapat dijalankan ulang manual.
+- **Implementasi US-005:** `JobPermanentError` menandai error permanen; tipe yang tidak punya handler juga langsung `dead`. Jitter backoff 0–29 detik. Penyelesaian job memakai conditional update pada `locked_by` dan `attempts` agar runner lama tidak menimpa runner baru. Payload dibatasi objek JSON 16 KiB dan `last_error` disanitasi maksimal 1.000 karakter.
 - Handler job wajib idempotent karena eksekusi bersifat at-least-once.
 
 Jenis job utama:
@@ -464,6 +465,7 @@ Jenis job utama:
 
 - Domain event (misalnya `ticket.issued`, `payment.paid`, `event.cancelled`, `refund.succeeded`) ditulis ke `outbox_events` **dalam transaksi yang sama** dengan perubahan bisnis.
 - Dispatcher membaca outbox yang belum diproses (`FOR UPDATE SKIP LOCKED`), membuat notifikasi atau efek lanjutan, lalu menandai `processed_at`. Pembuatan notifikasi memakai `dedupe_key` sehingga dispatch ulang tidak menggandakan pesan.
+- **Implementasi US-005:** `appendOutboxEvent(input, tx)` dipanggil dengan transaksi bisnis yang sama; rollback membatalkan event. `dispatchOutbox()` menjalankan handler di dalam transaksi yang sama dengan penandaan `processed_at`, sehingga efek database dan status proses atomik. Handler outbox wajib idempotent dan tidak boleh melakukan panggilan jaringan; panggilan jaringan dilakukan lewat job. Jika handler gagal, transaksi dibatalkan dan event tetap belum diproses.
 - Dengan pola ini, kegagalan WhatsApp/email tidak pernah membatalkan transaksi tiket atau pembayaran (ADR-001 invariant 4).
 
 ### 8.3 Durable inbox untuk webhook
@@ -663,6 +665,8 @@ Tabel pendukung yang tidak digambar: `webhook_inbox`, `outbox_events`, `jobs`, `
 | Webhook duplikat (PAY-002) | `UNIQUE (webhook_inbox.provider, provider_account_ref, event_key)` |
 | Submit registrasi tidak ganda (REG-001) | `UNIQUE (idempotency_keys.scope, key)` |
 | Pesan logis tidak duplikat (WA-002, WA-003) | `UNIQUE (notifications.dedupe_key)` dan `UNIQUE (notification_deliveries.notification_id, channel)` |
+| Job dan outbox tidak ganda saat memakai dedupe key | Unique index parsial pada `jobs.dedupe_key` dan `outbox_events.dedupe_key` saat nilainya tidak null |
+| Status dan lock job konsisten | Check constraint: `running` wajib memiliki `locked_until` dan `locked_by`; status lain wajib null; `attempts <= max_attempts` |
 | Satu pengingat aktif per event (WA-003) | `UNIQUE (reminder_schedules.event_id)` + kolom `version` |
 | Satu owner per komunitas (COMM-002) | `CREATE UNIQUE INDEX ... ON community_members (community_id) WHERE role = 'owner' AND status = 'active'` |
 | Satu keanggotaan per user per komunitas | `UNIQUE (community_members.community_id, user_id)` |

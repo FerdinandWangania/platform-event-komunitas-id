@@ -67,7 +67,7 @@ npm run db:migrate
 
 Perintah ini hanya boleh dijalankan dari komputer Anda. Jangan menaruh langkah migration di GitHub Actions atau di build Vercel. CI menolak migration ke host remote.
 
-Setelah migration, buka SQL editor Supabase dan pastikan tabel `audit_logs` serta `rate_limits` ada.
+Setelah migration, buka SQL editor Supabase dan pastikan tabel `audit_logs`, `rate_limits`, `jobs`, serta `outbox_events` ada. Untuk deployment yang sudah berjalan, jalankan ulang `npm run db:migrate` dari komputer setelah menarik `main` terbaru agar migration `0004_jobs_outbox.sql` ikut masuk.
 
 ## 4. Buat proyek Vercel
 
@@ -164,9 +164,9 @@ Alasannya: tabel `audit_logs` dan `rate_limits` menyalakan RLS tanpa policy. Rol
 
 Yang sudah dikerjakan sekarang:
 
-- RLS tetap aktif
-- Hak `anon`, `authenticated`, dan `PUBLIC` dicabut lewat migration
-- Data API Supabase tidak boleh membaca tabel itu
+- RLS tetap aktif pada `audit_logs`, `rate_limits`, `jobs`, dan `outbox_events`
+- Hak `anon`, `authenticated`, dan `PUBLIC` dicabut lewat migration `0001`, `0003`, dan `0004`
+- Data API Supabase tidak boleh membaca tabel-tabel itu
 
 Pemisahan role aplikasi dilakukan nanti, dan policy RLS wajib ikut pada saat itu.
 
